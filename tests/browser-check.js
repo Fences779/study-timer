@@ -441,29 +441,94 @@ async function main() {
       uploadThroughput: -1
     });
 
+    await client.evaluate(`document.querySelector('#openManual').click()`);
+    await sleep(250);
+    const manualOpened = await client.evaluate(`(() => ({
+      open: !document.querySelector('#manualModal').hidden,
+      date: document.querySelector('#manualDate').value,
+      time: document.querySelector('#manualStart').value,
+      minutes: document.querySelector('#manualMinutes').value,
+      errorHidden: document.querySelector('#manualError').hidden
+    }))()`);
+    console.log('打开补记：', JSON.stringify(manualOpened));
+    assert.equal(manualOpened.open, true);
+    assert.match(manualOpened.date, /^\d{4}-\d{2}-\d{2}$/);
+    assert.match(manualOpened.time, /^\d{2}:\d{2}$/);
+    assert.equal(manualOpened.minutes, '30');
+    assert.equal(manualOpened.errorHidden, true);
+    await client.screenshot('e2e-manual.png');
+
+    const manualSaved = await client.evaluate(`(() => {
+      const start = new Date(Date.now() - 10 * 60 * 1000);
+      document.querySelector('#manualDate').value = StudyCore.dateKey(start);
+      document.querySelector('#manualStart').value = StudyCore.formatTimeOfDay(start);
+      document.querySelector('#manualMinutes').value = '5';
+      document.querySelector('#manualSubject').value = '语文';
+      document.querySelector('#manualContent').value = '补记：古诗背诵';
+      document.querySelector('#manualSave').click();
+      const state = JSON.parse(localStorage.getItem('study-timer.v1'));
+      return {
+        modalHidden: document.querySelector('#manualModal').hidden,
+        sessions: state.sessions.length,
+        subjects: state.sessions.map((item) => item.subject),
+        records: document.querySelectorAll('#todayList .record').length,
+        todayTotal: document.querySelector('#todayTotal').textContent
+      };
+    })()`);
+    await sleep(300);
+
+    console.log('补记结果：', JSON.stringify(manualSaved));
+    assert.equal(manualSaved.modalHidden, true);
+    assert.equal(manualSaved.sessions, 2);
+    assert.ok(manualSaved.subjects.includes('语文'));
+    assert.equal(manualSaved.records, 2);
+    assert.notEqual(manualSaved.todayTotal, '0 分钟');
+    await client.screenshot('e2e-manual-saved.png');
+
     await client.evaluate(`window.confirm = function () { return true; }`);
-    const deleteClicked = await client.evaluate(`(() => {
+    const manualDeleteClicked = await client.evaluate(`(() => {
+      const row = Array.from(document.querySelectorAll('#todayList .record')).find(
+        (item) => item.querySelector('.record-subject').textContent === '语文'
+      );
+      if (!row) return false;
+      row.querySelector('.record-delete').click();
+      return true;
+    })()`);
+    await sleep(350);
+    const afterManualDelete = await client.evaluate(`(() => {
+      const state = JSON.parse(localStorage.getItem('study-timer.v1'));
+      return {
+        sessions: state.sessions.length,
+        records: document.querySelectorAll('#todayList .record').length,
+        todayTotal: document.querySelector('#todayTotal').textContent
+      };
+    })()`);
+    console.log('删除补记：', JSON.stringify({ manualDeleteClicked, ...afterManualDelete }));
+    assert.equal(manualDeleteClicked, true);
+    assert.equal(afterManualDelete.sessions, 1);
+    assert.equal(afterManualDelete.records, 1);
+    assert.notEqual(afterManualDelete.todayTotal, '0 分钟');
+
+    const remainingDeleteClicked = await client.evaluate(`(() => {
       const button = document.querySelector('#todayList .record-delete');
       if (!button) return false;
       button.click();
       return true;
     })()`);
-    await sleep(400);
-
-    const afterDelete = await client.evaluate(`(() => {
+    await sleep(350);
+    const afterAllDelete = await client.evaluate(`(() => {
       const state = JSON.parse(localStorage.getItem('study-timer.v1'));
       return {
-        storedSessions: state.sessions.length,
+        sessions: state.sessions.length,
         records: document.querySelectorAll('#todayList .record').length,
         todayTotal: document.querySelector('#todayTotal').textContent
       };
     })()`);
-
-    console.log('删除记录：', JSON.stringify({ deleteClicked, ...afterDelete }));
-    assert.equal(deleteClicked, true);
-    assert.equal(afterDelete.storedSessions, 0);
-    assert.equal(afterDelete.records, 0);
-    assert.equal(afterDelete.todayTotal, '0 分钟');
+    console.log('删除记录：', JSON.stringify({ remainingDeleteClicked, ...afterAllDelete }));
+    assert.equal(remainingDeleteClicked, true);
+    assert.equal(afterAllDelete.sessions, 0);
+    assert.equal(afterAllDelete.records, 0);
+    assert.equal(afterAllDelete.todayTotal, '0 分钟');
     await client.screenshot('e2e-deleted.png');
 
     console.log('\n浏览器检查全部通过，截图已保存到 shots/。');

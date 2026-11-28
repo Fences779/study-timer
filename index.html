@@ -73,7 +73,10 @@
       <section class="records" aria-labelledby="todayHeading">
         <div class="section-head">
           <h2 id="todayHeading">今日记录</h2>
-          <span id="todayCount">0 段</span>
+          <div class="section-actions">
+            <span id="todayCount">0 段</span>
+            <button class="add-record-btn" id="openManual" type="button">补记</button>
+          </div>
         </div>
         <ul class="record-list" id="todayList"></ul>
         <p class="empty" id="todayEmpty">今天还没有记录，开始第一段吧。</p>
@@ -96,7 +99,7 @@
           </svg>
         </button>
         <h2>归档</h2>
-        <span class="page-head-spacer" aria-hidden="true"></span>
+        <button class="page-head-action" id="openManualArchive" type="button">补记</button>
       </header>
 
       <p class="archive-stats" id="archiveStats"></p>
@@ -136,6 +139,52 @@
         <button class="danger-ghost" id="deleteRecord" type="button">删除</button>
         <button class="primary" id="saveRecord" type="button">保存</button>
       </div>
+    </div>
+  </div>
+
+  <div class="modal" id="manualModal" hidden>
+    <div class="modal-backdrop" data-close-manual></div>
+    <div class="sheet manual-sheet" role="dialog" aria-modal="true"
+         aria-labelledby="manualTitle" tabindex="-1">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h3 id="manualTitle">补记录</h3>
+      <p class="edit-meta">补记一段已经结束的学习</p>
+
+      <form id="manualForm" novalidate>
+        <div class="field-row">
+          <div class="field">
+            <label for="manualDate">日期</label>
+            <input id="manualDate" type="date">
+          </div>
+          <div class="field">
+            <label for="manualStart">开始时间</label>
+            <input id="manualStart" type="time">
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="manualMinutes">时长（分钟）</label>
+          <input id="manualMinutes" type="number" min="1" max="1440" step="1"
+                 inputmode="numeric">
+        </div>
+
+        <div class="field">
+          <label for="manualSubject">学科</label>
+          <input id="manualSubject" type="text" maxlength="24" autocomplete="off">
+        </div>
+
+        <div class="field">
+          <label for="manualContent">学习内容</label>
+          <textarea id="manualContent" rows="2" maxlength="500"></textarea>
+        </div>
+
+        <p class="field-error" id="manualError" hidden></p>
+
+        <div class="sheet-actions">
+          <button class="secondary-btn" id="manualCancel" type="button">取消</button>
+          <button class="primary" id="manualSave" type="submit">保存记录</button>
+        </div>
+      </form>
     </div>
   </div>
 

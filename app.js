@@ -27,12 +27,14 @@
     runningSubject: $('#runningSubject'),
     runningContent: $('#runningContent'),
     stopBtn: $('#stopBtn'),
+    openManual: $('#openManual'),
     todayCount: $('#todayCount'),
     todayList: $('#todayList'),
     todayEmpty: $('#todayEmpty'),
     archivePage: $('#archivePage'),
     openArchive: $('#openArchive'),
     closeArchive: $('#closeArchive'),
+    openManualArchive: $('#openManualArchive'),
     archiveStats: $('#archiveStats'),
     archiveList: $('#archiveList'),
     archiveEmpty: $('#archiveEmpty'),
@@ -48,6 +50,16 @@
     editSubjectField: $('#editSubject').closest('.field'),
     saveRecord: $('#saveRecord'),
     deleteRecord: $('#deleteRecord'),
+    manualModal: $('#manualModal'),
+    manualSheet: $('#manualModal .sheet'),
+    manualForm: $('#manualForm'),
+    manualDate: $('#manualDate'),
+    manualStart: $('#manualStart'),
+    manualMinutes: $('#manualMinutes'),
+    manualSubject: $('#manualSubject'),
+    manualContent: $('#manualContent'),
+    manualError: $('#manualError'),
+    manualCancel: $('#manualCancel'),
     installModal: $('#installModal'),
     installSheet: $('#installModal .sheet'),
     installGuideIos: $('#installGuideIos'),
@@ -64,6 +76,7 @@
   let editingId = null;
   let archiveReturnFocus = null;
   let editorReturnFocus = null;
+  let manualReturnFocus = null;
   let installReturnFocus = null;
   let lastSeenDate = Core.dateKey(Date.now());
   let draftTimer = null;
@@ -455,7 +468,7 @@
 
   function syncScrollLock() {
     const locked = !dom.archivePage.hidden || !dom.editModal.hidden ||
-      !dom.installModal.hidden;
+      !dom.manualModal.hidden || !dom.installModal.hidden;
     document.body.classList.toggle('has-overlay', locked);
   }
 
@@ -573,6 +586,113 @@
     }).catch(function () {
       showToast('复制失败，请手动复制地址栏网址');
     });
+  }
+
+  function setManualError(message) {
+    dom.manualError.textContent = message;
+    dom.manualError.hidden = false;
+  }
+
+  function clearManualError() {
+    dom.manualError.hidden = true;
+  }
+
+  function openManualRecord() {
+    manualReturnFocus = document.activeElement;
+    const start = new Date(Date.now() - 30 * 60 * 1000);
+
+    dom.manualDate.value = Core.dateKey(start);
+    dom.manualStart.value = Core.formatTimeOfDay(start);
+    dom.manualMinutes.value = '30';
+    dom.manualSubject.value = dom.subject.value.trim() || state.recentSubjects[0] || '';
+    dom.manualContent.value = '';
+    clearManualError();
+
+    dom.manualModal.hidden = false;
+    syncScrollLock();
+    dom.manualSheet.focus({ preventScroll: true });
+  }
+
+  function closeManualRecord() {
+    dom.manualModal.hidden = true;
+    syncScrollLock();
+    if (manualReturnFocus && manualReturnFocus.isConnected) {
+      manualReturnFocus.focus({ preventScroll: true });
+    }
+  }
+
+  function saveManualRecord() {
+    const subject = dom.manualSubject.value.trim();
+    if (!subject) {
+      setManualError('先写一下学科');
+      dom.manualSubject.focus();
+      return;
+    }
+
+    const dateValue = dom.manualDate.value;
+    const timeValue = dom.manualStart.value;
+    if (!Core.isDateKey(dateValue) || !timeValue) {
+      setManualError('请选择日期和开始时间');
+      return;
+    }
+
+    const dateParts = dateValue.split('-').map(Number);
+    const timeParts = timeValue.split(':').map(Number);
+    if (timeParts.length < 2 || !Number.isFinite(timeParts[0]) ||
+        !Number.isFinite(timeParts[1]) || timeParts[0] < 0 || timeParts[0] > 23 ||
+        timeParts[1] < 0 || timeParts[1] > 59) {
+      setManualError('开始时间不正确');
+      return;
+    }
+
+    const start = new Date(dateParts[0], dateParts[1] - 1, dateParts[2],
+      timeParts[0], timeParts[1], 0, 0).getTime();
+    if (Core.dateKey(start) !== dateValue) {
+      setManualError('日期不正确');
+      return;
+    }
+
+    const minutes = Math.round(Number(dom.manualMinutes.value));
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 1440) {
+      setManualError('时长请填 1–1440 分钟');
+      dom.manualMinutes.focus();
+      return;
+    }
+
+    const end = start + minutes * 60 * 1000;
+    if (start > Date.now() + 60 * 1000) {
+      setManualError('开始时间不能晚于现在');
+      return;
+    }
+    if (end > Date.now() + 60 * 1000) {
+      setManualError('结束时间不能晚于现在');
+      return;
+    }
+
+    const segments = Core.splitSession({
+      id: Core.uid(),
+      subject: subject,
+      content: Core.cleanContent(dom.manualContent.value),
+      start: start,
+      end: end
+    });
+    if (!segments.length) {
+      setManualError('这段记录的时间不正确');
+      return;
+    }
+
+    state.sessions = state.sessions.concat(segments);
+    state.sessions.sort(function (a, b) { return a.start - b.start; });
+    state.recentSubjects = Core.addRecentSubject(state.recentSubjects, subject);
+    saveState();
+    renderToday(Date.now());
+    renderArchive();
+    closeManualRecord();
+
+    const totalSec = segments.reduce(function (sum, item) {
+      return sum + item.durationSec;
+    }, 0);
+    showToast('已补记 · ' + Core.formatDuration(totalSec));
   }
 
   function saveEditedRecord() {
@@ -775,9 +895,27 @@
 
     dom.openArchive.addEventListener('click', openArchive);
     dom.closeArchive.addEventListener('click', closeArchive);
+    dom.openManual.addEventListener('click', openManualRecord);
+    dom.openManualArchive.addEventListener('click', openManualRecord);
 
     dom.editModal.addEventListener('click', function (event) {
       if (event.target.closest('[data-close-edit]')) closeEditor();
+    });
+
+    dom.manualModal.addEventListener('click', function (event) {
+      if (event.target.closest('[data-close-manual]')) closeManualRecord();
+    });
+
+    dom.manualForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      saveManualRecord();
+    });
+    dom.manualCancel.addEventListener('click', closeManualRecord);
+
+    [dom.manualDate, dom.manualStart, dom.manualMinutes, dom.manualSubject,
+      dom.manualContent].forEach(function (field) {
+      field.addEventListener('input', clearManualError);
+      field.addEventListener('change', clearManualError);
     });
 
     dom.installModal.addEventListener('click', function (event) {
@@ -813,6 +951,8 @@
       if (event.key !== 'Escape') return;
       if (!dom.installModal.hidden) {
         closeInstallGuide();
+      } else if (!dom.manualModal.hidden) {
+        closeManualRecord();
       } else if (!dom.editModal.hidden) {
         closeEditor();
       } else if (!dom.archivePage.hidden) {

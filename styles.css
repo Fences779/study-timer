@@ -237,9 +237,13 @@ main {
 }
 
 input[type="text"],
+input[type="date"],
+input[type="time"],
+input[type="number"],
 textarea {
   display: block;
   width: 100%;
+  min-width: 0;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface-2);
@@ -263,9 +267,24 @@ textarea::placeholder {
 }
 
 input[type="text"]:focus,
+input[type="date"]:focus,
+input[type="time"]:focus,
+input[type="number"]:focus,
 textarea:focus {
   border-color: var(--accent);
   background: var(--surface);
+}
+
+.field-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.field-row .field {
+  flex: 1;
+  min-width: 0;
+  margin-top: 0;
 }
 
 .field.is-invalid input {
@@ -428,10 +447,33 @@ textarea:focus {
   letter-spacing: 0.02em;
 }
 
+.section-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
 .section-head span {
   color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.add-record-btn {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.add-record-btn:hover {
+  border-color: var(--accent);
+  background: var(--surface-2);
+  color: var(--ink);
 }
 
 .record-list {
@@ -633,9 +675,21 @@ textarea:focus {
   background: var(--surface-2);
 }
 
-.page-head-spacer {
-  width: 40px;
+.page-head-action {
   flex: none;
+  min-width: 40px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.page-head-action:hover {
+  background: var(--surface-2);
+  color: var(--ink);
 }
 
 .archive-stats {
@@ -854,19 +908,28 @@ textarea:focus {
   flex: 1;
 }
 
-.danger-ghost {
+.danger-ghost,
+.secondary-btn {
   flex: none;
   min-width: 92px;
   min-height: 54px;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: transparent;
-  color: var(--danger);
   font-size: 14px;
   font-weight: 600;
 }
 
-.danger-ghost:hover {
+.danger-ghost {
+  color: var(--danger);
+}
+
+.secondary-btn {
+  color: var(--ink);
+}
+
+.danger-ghost:hover,
+.secondary-btn:hover {
   background: var(--surface-2);
 }
 
@@ -1052,6 +1115,15 @@ textarea:focus {
   .timer-card {
     padding-left: 16px;
     padding-right: 16px;
+  }
+
+  .field-row {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .field-row .field + .field {
+    margin-top: 16px;
   }
 }
 
