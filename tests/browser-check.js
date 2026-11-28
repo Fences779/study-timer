@@ -154,6 +154,18 @@ async function main() {
         archiveButton: rect('#openArchive'),
         todayTotal: rect('#todayTotal'),
         todayTotalText: document.querySelector('#todayTotal').textContent,
+        title: document.querySelector('h1').textContent,
+        clockText: document.querySelector('#clock').textContent,
+        subjectWidth: rect('#subject').width,
+        chipTexts: Array.from(document.querySelectorAll('.chip')).map((node) => node.textContent),
+        contentOpen: document.querySelector('#contentPanel').open,
+        contentPlaceholder: document.querySelector('#content').placeholder,
+        summaryText: document.querySelector('.content-panel summary').textContent,
+        startBeforeContent: Boolean(
+          document.querySelector('#startBtn').compareDocumentPosition(
+            document.querySelector('#contentPanel')
+          ) & Node.DOCUMENT_POSITION_FOLLOWING
+        ),
         overflows
       };
     })()`);
@@ -165,6 +177,15 @@ async function main() {
     assert.ok(layout.todayTotal && layout.todayTotal.right <= 390, '今日累计应在屏幕内');
     assert.ok(layout.card.right <= 390, '计时卡片应在屏幕内');
     assert.equal(layout.todayTotalText, '0 分钟');
+    assert.match(layout.title, /^2026年/);
+    assert.notEqual(layout.title, '学习计时');
+    assert.equal(layout.clockText, '00:00');
+    assert.ok(layout.subjectWidth < layout.card.width, '学科框应比卡片窄');
+    assert.deepEqual(layout.chipTexts, ['数学', '英语', '语文', '物理', '化学', '生物']);
+    assert.equal(layout.contentOpen, false);
+    assert.equal(layout.contentPlaceholder, '');
+    assert.equal(layout.summaryText, '学习内容');
+    assert.equal(layout.startBeforeContent, true);
 
     const manifest = await client.send('Page.getAppManifest');
     console.log('PWA manifest：', JSON.stringify({
@@ -177,6 +198,8 @@ async function main() {
     await client.screenshot('e2e-home.png');
 
     const started = await client.evaluate(`(() => {
+      document.querySelector('.content-panel summary').click();
+      const panelOpened = document.querySelector('#contentPanel').open;
       const subject = document.querySelector('#subject');
       subject.value = '数学';
       subject.dispatchEvent(new Event('input', { bubbles: true }));
@@ -185,6 +208,7 @@ async function main() {
       content.dispatchEvent(new Event('input', { bubbles: true }));
       document.querySelector('#startBtn').click();
       return {
+        panelOpened,
         runningClass: document.body.classList.contains('is-running'),
         formHidden: document.querySelector('#setupForm').hidden,
         stopVisible: !document.querySelector('#stopBtn').hidden,
@@ -194,6 +218,7 @@ async function main() {
 
     console.log('开始计时：', JSON.stringify(started));
     assert.deepEqual(started, {
+      panelOpened: true,
       runningClass: true,
       formHidden: true,
       stopVisible: true,
@@ -213,7 +238,7 @@ async function main() {
     })()`);
 
     console.log('计时中：', JSON.stringify(running));
-    assert.match(running.clock, /^00:00:\d{2}$/);
+    assert.match(running.clock, /^\d{2}:\d{2}$/);
     assert.ok(Number(running.clock.slice(-2)) >= 2, '计时应该在走');
     assert.equal(running.runningSubject, '数学');
     assert.match(running.runningContent, /洛必达/);
@@ -232,7 +257,8 @@ async function main() {
         todayRecords: document.querySelectorAll('#todayList .record').length,
         todayTotal: document.querySelector('#todayTotal').textContent,
         clock: document.querySelector('#clock').textContent,
-        subjectValue: document.querySelector('#subject').value
+        subjectValue: document.querySelector('#subject').value,
+        contentOpen: document.querySelector('#contentPanel').open
       };
     })()`);
 
@@ -243,8 +269,9 @@ async function main() {
     assert.equal(stopped.subject, '数学');
     assert.equal(stopped.todayRecords, 1);
     assert.notEqual(stopped.todayTotal, '0 分钟');
-    assert.equal(stopped.clock, '00:00:00');
+    assert.equal(stopped.clock, '00:00');
     assert.equal(stopped.subjectValue, '数学');
+    assert.equal(stopped.contentOpen, false);
     await client.screenshot('e2e-recorded.png');
 
     await client.evaluate(`document.querySelector('#openArchive').click()`);
@@ -412,6 +439,31 @@ async function main() {
       downloadThroughput: -1,
       uploadThroughput: -1
     });
+
+    await client.evaluate(`window.confirm = function () { return true; }`);
+    const deleteClicked = await client.evaluate(`(() => {
+      const button = document.querySelector('#todayList .record-delete');
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`);
+    await sleep(400);
+
+    const afterDelete = await client.evaluate(`(() => {
+      const state = JSON.parse(localStorage.getItem('study-timer.v1'));
+      return {
+        storedSessions: state.sessions.length,
+        records: document.querySelectorAll('#todayList .record').length,
+        todayTotal: document.querySelector('#todayTotal').textContent
+      };
+    })()`);
+
+    console.log('删除记录：', JSON.stringify({ deleteClicked, ...afterDelete }));
+    assert.equal(deleteClicked, true);
+    assert.equal(afterDelete.storedSessions, 0);
+    assert.equal(afterDelete.records, 0);
+    assert.equal(afterDelete.todayTotal, '0 分钟');
+    await client.screenshot('e2e-deleted.png');
 
     console.log('\n浏览器检查全部通过，截图已保存到 shots/。');
   } finally {

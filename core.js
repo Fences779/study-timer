@@ -68,7 +68,10 @@
     const hours = Math.floor(total / 3600);
     const minutes = Math.floor((total % 3600) / 60);
     const seconds = total % 60;
-    return pad2(hours) + ':' + pad2(minutes) + ':' + pad2(seconds);
+    if (hours > 0) {
+      return hours + ':' + pad2(minutes) + ':' + pad2(seconds);
+    }
+    return pad2(minutes) + ':' + pad2(seconds);
   }
 
   function formatDuration(totalSeconds) {

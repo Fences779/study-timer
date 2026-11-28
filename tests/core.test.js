@@ -6,12 +6,14 @@ const Core = require('../core.js');
 
 const at = (y, m, d, h, min, s) => new Date(y, m - 1, d, h, min, s || 0).getTime();
 
-test('计时显示始终是 HH:MM:SS', () => {
-  assert.equal(Core.formatClock(0), '00:00:00');
-  assert.equal(Core.formatClock(59), '00:00:59');
-  assert.equal(Core.formatClock(3661), '01:01:01');
+test('不足 1 小时只显示分秒，满 1 小时后显示小时', () => {
+  assert.equal(Core.formatClock(0), '00:00');
+  assert.equal(Core.formatClock(59), '00:59');
+  assert.equal(Core.formatClock(3599), '59:59');
+  assert.equal(Core.formatClock(3600), '1:00:00');
+  assert.equal(Core.formatClock(3661), '1:01:01');
   assert.equal(Core.formatClock(360000 + 61), '100:01:01');
-  assert.equal(Core.formatClock(-5), '00:00:00');
+  assert.equal(Core.formatClock(-5), '00:00');
 });
 
 test('时长文案适合中文阅读', () => {

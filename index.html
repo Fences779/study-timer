@@ -24,8 +24,7 @@
   <div class="app">
     <header class="top">
       <div class="top-title">
-        <p class="eyebrow" id="todayDate"></p>
-        <h1>学习计时</h1>
+        <h1 class="date-title" id="todayDate"></h1>
       </div>
       <button class="ghost-btn" id="openArchive" type="button">归档</button>
     </header>
@@ -42,25 +41,26 @@
           <span id="runningSince"></span>
         </div>
 
-        <div class="clock" id="clock" aria-label="本次计时">00:00:00</div>
-        <p class="timer-caption" id="timerCaption">准备开始</p>
+        <div class="clock" id="clock" aria-label="本次计时">00:00</div>
 
         <form class="setup" id="setupForm" novalidate>
           <div class="field">
             <label for="subject">学科</label>
             <input id="subject" name="subject" type="text" maxlength="24"
-                   placeholder="如：数学、英语、专业课" autocomplete="off" enterkeyhint="next">
+                   autocomplete="off" enterkeyhint="next">
+            <p class="field-error" id="subjectError" hidden>先写一下学科</p>
             <div class="chips" id="subjectChips" aria-label="常用学科"></div>
           </div>
 
-          <div class="field">
-            <label for="content">学习内容 <span class="hint">选填</span></label>
-            <textarea id="content" name="content" rows="2" maxlength="500"
-                      placeholder="写具体一点，比如：高数 3.2 洛必达法则 + 10 道题"
-                      enterkeyhint="done"></textarea>
-          </div>
-
           <button class="primary" id="startBtn" type="submit">开始学习</button>
+
+          <details class="content-panel" id="contentPanel">
+            <summary>学习内容</summary>
+            <div class="field">
+              <textarea id="content" name="content" rows="2" maxlength="500"
+                        aria-label="学习内容" enterkeyhint="done"></textarea>
+            </div>
+          </details>
         </form>
 
         <div class="running-info" id="runningInfo" hidden>

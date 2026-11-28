@@ -4,7 +4,7 @@
   const Core = window.StudyCore;
   const STORAGE_KEY = 'study-timer.v1';
   const DRAFT_KEY = 'study-timer.draft.v1';
-  const PRESET_SUBJECTS = ['数学', '英语', '专业课', '阅读'];
+  const PRESET_SUBJECTS = ['数学', '英语', '语文', '物理', '化学', '生物'];
 
   const $ = function (selector) { return document.querySelector(selector); };
 
@@ -15,11 +15,12 @@
     runningHead: $('#runningHead'),
     runningSince: $('#runningSince'),
     clock: $('#clock'),
-    timerCaption: $('#timerCaption'),
     setupForm: $('#setupForm'),
     subject: $('#subject'),
     subjectField: $('#subject').closest('.field'),
+    subjectError: $('#subjectError'),
     content: $('#content'),
+    contentPanel: $('#contentPanel'),
     subjectChips: $('#subjectChips'),
     startBtn: $('#startBtn'),
     runningInfo: $('#runningInfo'),
@@ -129,6 +130,7 @@
       const draft = JSON.parse(raw);
       if (draft && typeof draft.subject === 'string') dom.subject.value = draft.subject;
       if (draft && typeof draft.content === 'string') dom.content.value = draft.content;
+      if (dom.content.value.trim()) dom.contentPanel.open = true;
     } catch (_) {
       /* ignore */
     }
@@ -169,19 +171,15 @@
     }, 2600);
   }
 
-  function setCaption(text, isError) {
-    dom.timerCaption.textContent = text;
-    dom.timerCaption.classList.toggle('is-error', Boolean(isError));
-  }
-
   function markSubjectInvalid(message) {
     dom.subjectField.classList.add('is-invalid');
-    setCaption(message, true);
+    dom.subjectError.textContent = message;
+    dom.subjectError.hidden = false;
   }
 
   function clearSubjectInvalid() {
     dom.subjectField.classList.remove('is-invalid');
-    if (!state.running) setCaption('准备开始', false);
+    dom.subjectError.hidden = true;
   }
 
   function renderDate(now) {
@@ -191,7 +189,7 @@
   }
 
   function renderSubjectChoices() {
-    const names = state.recentSubjects.length ? state.recentSubjects : PRESET_SUBJECTS;
+    const names = PRESET_SUBJECTS;
     const fragment = document.createDocumentFragment();
     names.forEach(function (name) {
       const button = document.createElement('button');
@@ -226,16 +224,12 @@
       dom.runningSubject.textContent = running.subject;
       dom.runningContent.textContent = running.content || '未填写具体内容';
       dom.runningContent.style.opacity = running.content ? '' : '0.7';
-      setCaption('计时中 · 切到后台也不会停', false);
     } else {
-      dom.clock.textContent = '00:00:00';
+      dom.clock.textContent = '00:00';
       document.title = '学习计时';
       dom.runningSince.textContent = '';
       dom.runningSubject.textContent = '';
       dom.runningContent.textContent = '';
-      if (!dom.timerCaption.classList.contains('is-error')) {
-        setCaption('准备开始', false);
-      }
     }
   }
 
@@ -278,7 +272,19 @@
       Core.formatTimeOfDay(session.end);
 
     button.append(top, content, time);
-    li.appendChild(button);
+
+    const deleteButton = document.createElement('button');
+    deleteButton.type = 'button';
+    deleteButton.className = 'record-delete';
+    deleteButton.dataset.deleteId = session.id;
+    deleteButton.setAttribute('aria-label', '删除这条记录：' + session.subject);
+    deleteButton.innerHTML =
+      '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" ' +
+      'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M4 7h16"></path><path d="M9 7V4h6v3"></path>' +
+      '<path d="M6 7l1 13h10l1-13"></path><path d="M10 11v5M14 11v5"></path></svg>';
+
+    li.append(button, deleteButton);
     return li;
   }
 
@@ -436,6 +442,7 @@
 
     dom.subject.value = running.subject;
     dom.content.value = '';
+    dom.contentPanel.open = false;
     clearDraft();
     writeDraft();
     renderAll();
@@ -595,16 +602,38 @@
     showToast('已保存');
   }
 
-  function deleteEditedRecord() {
-    if (!editingId) return;
-    if (!window.confirm('删除这条记录？此操作无法撤销。')) return;
+  function deleteSession(id) {
+    const session = state.sessions.find(function (item) { return item.id === id; });
+    if (!session) return false;
 
-    state.sessions = state.sessions.filter(function (item) { return item.id !== editingId; });
+    const message = '删除这条记录？\n\n' + session.subject + ' · ' +
+      Core.formatDuration(session.durationSec) + '\n此操作无法撤销。';
+    if (!window.confirm(message)) return false;
+
+    state.sessions = state.sessions.filter(function (item) { return item.id !== id; });
     saveState();
     renderToday(Date.now());
     renderArchive();
+    return true;
+  }
+
+  function deleteEditedRecord() {
+    if (!editingId) return;
+    if (!deleteSession(editingId)) return;
     closeEditor();
     showToast('已删除');
+  }
+
+  function handleRecordClick(event) {
+    const deleteButton = event.target.closest('button[data-delete-id]');
+    if (deleteButton) {
+      if (deleteSession(deleteButton.dataset.deleteId)) showToast('已删除');
+      return;
+    }
+
+    const editButton = event.target.closest('button[data-edit-id]');
+    if (!editButton) return;
+    openEditor(editButton.dataset.editId);
   }
 
   function downloadFile(filename, text, mimeType) {
@@ -741,17 +770,8 @@
       scheduleDraftSave();
     });
 
-    dom.todayList.addEventListener('click', function (event) {
-      const button = event.target.closest('button[data-edit-id]');
-      if (!button) return;
-      openEditor(button.dataset.editId);
-    });
-
-    dom.archiveList.addEventListener('click', function (event) {
-      const button = event.target.closest('button[data-edit-id]');
-      if (!button) return;
-      openEditor(button.dataset.editId);
-    });
+    dom.todayList.addEventListener('click', handleRecordClick);
+    dom.archiveList.addEventListener('click', handleRecordClick);
 
     dom.openArchive.addEventListener('click', openArchive);
     dom.closeArchive.addEventListener('click', closeArchive);
