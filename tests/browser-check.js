@@ -125,6 +125,7 @@ async function main() {
       throw new Error('页面样式加载超时');
     }
 
+    await waitForApp();
     await client.evaluate(`localStorage.clear()`);
     await client.send('Page.navigate', { url: APP_URL });
     await waitForApp();
