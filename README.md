@@ -4,6 +4,12 @@
 
 没有账号、没有社交、没有排行榜，也不需要安装 App。用手机浏览器打开后，可以「添加到主屏幕」，用起来和普通 App 一样。
 
+## 线上地址
+
+**https://fences779.github.io/study-timer/**
+
+这是固定 HTTPS 地址，电脑关机也能打开。用 iPhone Safari 打开后按下面的「iPhone / iPad 安装」步骤添加到主屏幕即可。
+
 ## 功能
 
 - 正计时，一个按钮开始，一个按钮结束
@@ -66,14 +72,20 @@
 3. 请偶尔在「归档 → 数据与备份」里**分享/导出备份**。换设备时用「导入备份」合并记录。
 4. iPhone 上优先点「分享备份」，系统分享面板可以直接存到「文件」或发给自己的另一台设备；Safari 直接下载 JSON 有时不太顺手。
 
-### 长期使用（可选）
+### 长期使用
 
-把整个 `study-timer` 目录上传到任意静态网站托管即可，例如 GitHub Pages、Cloudflare Pages、Vercel、Netlify。不需要后端和数据库。
+当前代码已发布在 **GitHub Pages**：[Fences779/study-timer](https://github.com/Fences779/study-timer)。
 
-建议使用固定域名 + HTTPS，这样：
+以后改完代码，提交并推送 `main` 分支，GitHub Pages 会自动重新发布。也可以把整个 `study-timer` 目录上传到 Cloudflare Pages、Vercel、Netlify 等静态托管。
+
+固定 HTTPS 地址的好处：
 - 手机随时能打开，不依赖电脑是否开机
-- 可以正常安装为 PWA
+- 可以正常安装为 PWA，并保留离线缓存
 - 浏览器本地存储绑定在这个固定网址上，数据更稳定
+
+> 如果以后更换域名或托管平台，本地存储会跟着 origin 走，旧数据不会自动迁移。换之前先在「归档 → 数据与备份」分享备份，再到新地址导入。
+>
+> GitHub Pages 在中国大陆部分网络下可能较慢；如果实际使用不稳定，可以换 Cloudflare Pages 等固定地址，迁移时同样先备份再导入。
 
 ## 开发与测试
 

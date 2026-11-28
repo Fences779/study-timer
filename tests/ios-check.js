@@ -7,7 +7,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 
 const PORT = 9222;
-const APP_URL = 'http://127.0.0.1:4173/';
+const APP_URL = process.env.APP_URL || 'http://127.0.0.1:4173/';
 const SHOTS = path.join(__dirname, '..', 'shots');
 
 const IPHONE_SAFARI =
@@ -129,7 +129,17 @@ async function main() {
         acceptLanguage: 'zh-CN,zh;q=0.9'
       });
       await client.send('Page.reload', { ignoreCache: false });
-      await sleep(700);
+      await sleep(300);
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        const ready = await client.evaluate(`(() => {
+          return Boolean(window.StudyCore) &&
+            document.querySelector('#todayDate') &&
+            document.querySelector('#todayDate').textContent.length > 0 &&
+            document.styleSheets.length > 0;
+        })()`);
+        if (ready) break;
+        await sleep(250);
+      }
       assert.equal(await client.evaluate(`window.innerWidth`), 390);
     }
 
