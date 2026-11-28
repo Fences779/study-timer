@@ -106,6 +106,12 @@
       <div id="archiveList"></div>
       <p class="empty" id="archiveEmpty" hidden>还没有归档记录。完成一次计时后，这里会自动保存。</p>
 
+      <details class="trash" id="trashSection" hidden>
+        <summary>最近删除</summary>
+        <div class="trash-list" id="trashList"></div>
+        <p class="trash-note">删除的记录保留 7 天，可点「恢复」找回。</p>
+      </details>
+
       <details class="backup">
         <summary>数据与备份</summary>
         <div class="backup-actions">
@@ -247,7 +253,10 @@
     </div>
   </div>
 
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <span id="toastMessage"></span>
+    <button class="toast-action" id="toastAction" type="button" hidden>撤销</button>
+  </div>
 
   <noscript>
     <p class="noscript">这个页面需要启用 JavaScript 才能计时。</p>

@@ -509,6 +509,36 @@ async function main() {
     assert.equal(afterManualDelete.records, 1);
     assert.notEqual(afterManualDelete.todayTotal, '0 分钟');
 
+    const undoClicked = await client.evaluate(`(() => {
+      const button = document.querySelector('#toastAction');
+      if (!button || button.hidden) return false;
+      button.click();
+      return true;
+    })()`);
+    await sleep(350);
+    const afterUndo = await client.evaluate(`(() => {
+      const state = JSON.parse(localStorage.getItem('study-timer.v1'));
+      return {
+        sessions: state.sessions.length,
+        records: document.querySelectorAll('#todayList .record').length
+      };
+    })()`);
+    console.log('撤销删除：', JSON.stringify({ undoClicked, ...afterUndo }));
+    assert.equal(undoClicked, true);
+    assert.equal(afterUndo.sessions, 2);
+    assert.equal(afterUndo.records, 2);
+
+    const manualDeleteAgain = await client.evaluate(`(() => {
+      const row = Array.from(document.querySelectorAll('#todayList .record')).find(
+        (item) => item.querySelector('.record-subject').textContent === '语文'
+      );
+      if (!row) return false;
+      row.querySelector('.record-delete').click();
+      return true;
+    })()`);
+    await sleep(350);
+    assert.equal(manualDeleteAgain, true);
+
     const remainingDeleteClicked = await client.evaluate(`(() => {
       const button = document.querySelector('#todayList .record-delete');
       if (!button) return false;
@@ -530,6 +560,74 @@ async function main() {
     assert.equal(afterAllDelete.records, 0);
     assert.equal(afterAllDelete.todayTotal, '0 分钟');
     await client.screenshot('e2e-deleted.png');
+
+    await client.evaluate(`document.querySelector('#openArchive').click()`);
+    await sleep(300);
+    const trashBeforeRestore = await client.evaluate(`(() => ({
+      visible: !document.querySelector('#trashSection').hidden,
+      count: document.querySelectorAll('#trashList .trash-item').length
+    }))()`);
+    console.log('最近删除：', JSON.stringify(trashBeforeRestore));
+    assert.equal(trashBeforeRestore.visible, true);
+    assert.equal(trashBeforeRestore.count, 2);
+
+    await client.evaluate(`document.querySelector('#trashSection').open = true`);
+    await sleep(150);
+    await client.screenshot('e2e-trash.png');
+
+    const restoreClicked = await client.evaluate(`(() => {
+      const button = document.querySelector('#trashList .restore-btn');
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`);
+    await sleep(350);
+    const afterRestore = await client.evaluate(`(() => {
+      const state = JSON.parse(localStorage.getItem('study-timer.v1'));
+      return {
+        sessions: state.sessions.length,
+        trashCount: document.querySelectorAll('#trashList .trash-item').length
+      };
+    })()`);
+    console.log('恢复删除：', JSON.stringify({ restoreClicked, ...afterRestore }));
+    assert.equal(restoreClicked, true);
+    assert.equal(afterRestore.sessions, 1);
+    assert.equal(afterRestore.trashCount, 1);
+
+    await client.evaluate(`document.querySelector('#closeArchive').click()`);
+    await sleep(150);
+
+    const noContentStarted = await client.evaluate(`(() => {
+      document.querySelector('#subject').value = '数学';
+      document.querySelector('#subject').dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#content').value = '';
+      document.querySelector('#content').dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#startBtn').click();
+      return {
+        running: document.body.classList.contains('is-running'),
+        contentHidden: document.querySelector('#runningContent').hidden
+      };
+    })()`);
+    assert.deepEqual(noContentStarted, { running: true, contentHidden: true });
+    await sleep(1800);
+    await client.evaluate(`document.querySelector('#stopBtn').click()`);
+    await sleep(350);
+
+    const noContentRecord = await client.evaluate(`(() => {
+      const row = Array.from(document.querySelectorAll('#todayList .record')).find(
+        (item) => item.querySelector('.record-subject').textContent === '数学'
+      );
+      return {
+        found: Boolean(row),
+        hasContent: row ? Boolean(row.querySelector('.record-content')) : null,
+        placeholderVisible: document.body.innerText.includes('未填写具体内容')
+      };
+    })()`);
+    console.log('无内容记录：', JSON.stringify(noContentRecord));
+    assert.equal(noContentRecord.found, true);
+    assert.equal(noContentRecord.hasContent, false);
+    assert.equal(noContentRecord.placeholderVisible, false);
+    await client.screenshot('e2e-no-content.png');
 
     console.log('\n浏览器检查全部通过，截图已保存到 shots/。');
   } finally {

@@ -4,6 +4,9 @@
   const Core = window.StudyCore;
   const STORAGE_KEY = 'study-timer.v1';
   const DRAFT_KEY = 'study-timer.draft.v1';
+  const TRASH_KEY = 'study-timer.trash.v1';
+  const TRASH_TTL = 7 * 24 * 60 * 60 * 1000;
+  const TRASH_MAX = 30;
   const PRESET_SUBJECTS = ['数学', '英语', '语文', '物理', '化学', '生物'];
 
   const $ = function (selector) { return document.querySelector(selector); };
@@ -38,6 +41,8 @@
     archiveStats: $('#archiveStats'),
     archiveList: $('#archiveList'),
     archiveEmpty: $('#archiveEmpty'),
+    trashSection: $('#trashSection'),
+    trashList: $('#trashList'),
     exportBackup: $('#exportBackup'),
     exportCsv: $('#exportCsv'),
     importTrigger: $('#importTrigger'),
@@ -68,11 +73,14 @@
     closeInstall: $('#closeInstall'),
     copyLink: $('#copyLink'),
     toast: $('#toast'),
+    toastMessage: $('#toastMessage'),
+    toastAction: $('#toastAction'),
     installBtn: $('#installBtn')
   };
 
   let loadFailed = false;
   let state = loadState();
+  let trash = loadTrash();
   let editingId = null;
   let archiveReturnFocus = null;
   let editorReturnFocus = null;
@@ -100,6 +108,34 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (_) {
       showToast('无法保存数据，请检查浏览器存储空间');
+    }
+  }
+
+  function loadTrash() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(TRASH_KEY) || '[]');
+      if (!Array.isArray(raw)) return [];
+      const cutoff = Date.now() - TRASH_TTL;
+      const entries = [];
+      raw.forEach(function (item) {
+        if (!item || typeof item !== 'object') return;
+        const session = Core.normalizeSession(item.session || item);
+        const deletedAt = Number(item.deletedAt);
+        if (!session || !Number.isFinite(deletedAt) || deletedAt < cutoff) return;
+        entries.push({ session: session, deletedAt: deletedAt });
+      });
+      entries.sort(function (a, b) { return b.deletedAt - a.deletedAt; });
+      return entries.slice(0, TRASH_MAX);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveTrash() {
+    try {
+      localStorage.setItem(TRASH_KEY, JSON.stringify(trash));
+    } catch (_) {
+      showToast('无法保存最近删除');
     }
   }
 
@@ -175,13 +211,34 @@
     }
   }
 
-  function showToast(message) {
-    dom.toast.textContent = message;
-    dom.toast.classList.add('is-visible');
+  function hideToast() {
+    dom.toast.classList.remove('is-visible');
     if (toastTimer) window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(function () {
-      dom.toast.classList.remove('is-visible');
-    }, 2600);
+    toastTimer = null;
+    dom.toastAction.hidden = true;
+    dom.toastAction.onclick = null;
+  }
+
+  function showToast(message, options) {
+    if (toastTimer) window.clearTimeout(toastTimer);
+    dom.toastMessage.textContent = message;
+
+    const action = options && options.action;
+    if (action) {
+      dom.toastAction.textContent = (options && options.actionLabel) || '撤销';
+      dom.toastAction.hidden = false;
+      dom.toastAction.onclick = function () {
+        hideToast();
+        action();
+      };
+    } else {
+      dom.toastAction.hidden = true;
+      dom.toastAction.onclick = null;
+    }
+
+    dom.toast.classList.add('is-visible');
+    toastTimer = window.setTimeout(hideToast,
+      (options && options.duration) || 2600);
   }
 
   function markSubjectInvalid(message) {
@@ -235,13 +292,14 @@
     if (running) {
       dom.runningSince.textContent = Core.formatTimeOfDay(running.start) + ' 开始';
       dom.runningSubject.textContent = running.subject;
-      dom.runningContent.textContent = running.content || '未填写具体内容';
-      dom.runningContent.style.opacity = running.content ? '' : '0.7';
+      dom.runningContent.hidden = !running.content;
+      dom.runningContent.textContent = running.content || '';
     } else {
       dom.clock.textContent = '00:00';
       document.title = '学习计时';
       dom.runningSince.textContent = '';
       dom.runningSubject.textContent = '';
+      dom.runningContent.hidden = true;
       dom.runningContent.textContent = '';
     }
   }
@@ -274,9 +332,6 @@
     content.className = 'record-content';
     if (session.content) {
       content.textContent = session.content;
-    } else {
-      content.textContent = '未填写具体内容';
-      content.classList.add('is-empty');
     }
 
     const time = document.createElement('div');
@@ -284,7 +339,9 @@
     time.textContent = Core.formatTimeOfDay(session.start) + '–' +
       Core.formatTimeOfDay(session.end);
 
-    button.append(top, content, time);
+    button.append(top);
+    if (session.content) button.appendChild(content);
+    button.appendChild(time);
 
     const deleteButton = document.createElement('button');
     deleteButton.type = 'button';
@@ -319,7 +376,81 @@
     dom.todayEmpty.hidden = todaySessions.length > 0;
   }
 
+  function renderTrash() {
+    dom.trashSection.hidden = trash.length === 0;
+    const fragment = document.createDocumentFragment();
+
+    trash.forEach(function (entry) {
+      const session = entry.session;
+      const item = document.createElement('div');
+      item.className = 'trash-item';
+
+      const info = document.createElement('div');
+      info.className = 'trash-info';
+
+      const top = document.createElement('div');
+      top.className = 'trash-top';
+      const subject = document.createElement('span');
+      subject.className = 'trash-subject';
+      subject.textContent = session.subject;
+      const duration = document.createElement('span');
+      duration.className = 'trash-duration';
+      duration.textContent = Core.formatDuration(session.durationSec);
+      top.append(subject, duration);
+      info.appendChild(top);
+
+      if (session.content) {
+        const content = document.createElement('p');
+        content.className = 'trash-content';
+        content.textContent = session.content;
+        info.appendChild(content);
+      }
+
+      const time = document.createElement('div');
+      time.className = 'trash-time';
+      time.textContent = Core.dateLabel(session.date) + ' ' +
+        Core.formatTimeOfDay(session.start) + '–' +
+        Core.formatTimeOfDay(session.end);
+      info.appendChild(time);
+
+      const restore = document.createElement('button');
+      restore.type = 'button';
+      restore.className = 'restore-btn';
+      restore.dataset.restoreId = session.id;
+      restore.textContent = '恢复';
+      restore.setAttribute('aria-label', '恢复记录：' + session.subject);
+
+      item.append(info, restore);
+      fragment.appendChild(item);
+    });
+
+    dom.trashList.replaceChildren(fragment);
+  }
+
+  function restoreFromTrash(id) {
+    const index = trash.findIndex(function (entry) {
+      return entry.session.id === id;
+    });
+    if (index === -1) return false;
+    if (state.sessions.some(function (item) { return item.id === id; })) {
+      showToast('这条记录已经存在');
+      return false;
+    }
+
+    const entry = trash[index];
+    trash.splice(index, 1);
+    state.sessions.push(entry.session);
+    state.sessions.sort(function (a, b) { return a.start - b.start; });
+    saveState();
+    saveTrash();
+    renderToday(Date.now());
+    renderArchive();
+    showToast('已恢复');
+    return true;
+  }
+
   function renderArchive() {
+    renderTrash();
     const totals = Core.archiveTotals(state.sessions);
     dom.archiveStats.textContent = totals.count
       ? '累计 ' + Core.formatDuration(totals.totalSec) + ' · ' + totals.days + ' 天 · ' +
@@ -727,13 +858,22 @@
     if (!session) return false;
 
     const message = '删除这条记录？\n\n' + session.subject + ' · ' +
-      Core.formatDuration(session.durationSec) + '\n此操作无法撤销。';
+      Core.formatDuration(session.durationSec) + '\n可以在「最近删除」里找回。';
     if (!window.confirm(message)) return false;
 
     state.sessions = state.sessions.filter(function (item) { return item.id !== id; });
+    trash.unshift({ session: session, deletedAt: Date.now() });
+    trash = trash.slice(0, TRASH_MAX);
+    saveTrash();
     saveState();
     renderToday(Date.now());
     renderArchive();
+
+    showToast('已删除', {
+      actionLabel: '撤销',
+      duration: 8000,
+      action: function () { restoreFromTrash(id); }
+    });
     return true;
   }
 
@@ -741,13 +881,12 @@
     if (!editingId) return;
     if (!deleteSession(editingId)) return;
     closeEditor();
-    showToast('已删除');
   }
 
   function handleRecordClick(event) {
     const deleteButton = event.target.closest('button[data-delete-id]');
     if (deleteButton) {
-      if (deleteSession(deleteButton.dataset.deleteId)) showToast('已删除');
+      deleteSession(deleteButton.dataset.deleteId);
       return;
     }
 
@@ -892,6 +1031,11 @@
 
     dom.todayList.addEventListener('click', handleRecordClick);
     dom.archiveList.addEventListener('click', handleRecordClick);
+    dom.trashList.addEventListener('click', function (event) {
+      const button = event.target.closest('button[data-restore-id]');
+      if (!button) return;
+      restoreFromTrash(button.dataset.restoreId);
+    });
 
     dom.openArchive.addEventListener('click', openArchive);
     dom.closeArchive.addEventListener('click', closeArchive);

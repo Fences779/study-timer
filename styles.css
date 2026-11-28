@@ -566,10 +566,6 @@ textarea:focus {
   -webkit-line-clamp: 2;
 }
 
-.record-content.is-empty {
-  opacity: 0.7;
-}
-
 .record-time {
   margin-top: 5px;
   color: var(--muted);
@@ -763,6 +759,123 @@ textarea:focus {
 
 .day-block .record:last-child {
   border-bottom: 0;
+}
+
+.trash {
+  margin-top: 26px;
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+}
+
+.trash summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.trash summary::-webkit-details-marker {
+  display: none;
+}
+
+.trash summary::after {
+  content: "+";
+  font-family: var(--font-mono);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.trash[open] summary::after {
+  content: "–";
+}
+
+.trash-list {
+  margin-top: 4px;
+}
+
+.trash-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 2px;
+  border-top: 1px solid var(--line);
+}
+
+.trash-item:first-child {
+  border-top: 0;
+}
+
+.trash-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.trash-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.trash-subject {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.trash-duration {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.trash-content {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.trash-time {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+
+.restore-btn {
+  flex: none;
+  align-self: center;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.restore-btn:hover {
+  background: var(--surface-2);
+}
+
+.trash-note {
+  margin: 8px 2px 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
 }
 
 .backup {
@@ -1054,6 +1167,10 @@ textarea:focus {
   left: 50%;
   top: calc(16px + env(safe-area-inset-top));
   z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   max-width: calc(100vw - 40px);
   padding: 10px 16px;
   border-radius: 999px;
@@ -1071,6 +1188,19 @@ textarea:focus {
 .toast.is-visible {
   opacity: 1;
   transform: translate(-50%, 0);
+}
+
+.toast-action {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  pointer-events: auto;
 }
 
 .noscript {
