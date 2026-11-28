@@ -1,0 +1,885 @@
+(function () {
+  'use strict';
+
+  const Core = window.StudyCore;
+  const STORAGE_KEY = 'study-timer.v1';
+  const DRAFT_KEY = 'study-timer.draft.v1';
+  const PRESET_SUBJECTS = ['数学', '英语', '专业课', '阅读'];
+
+  const $ = function (selector) { return document.querySelector(selector); };
+
+  const dom = {
+    todayDate: $('#todayDate'),
+    todayTotal: $('#todayTotal'),
+    timerCard: $('#timerCard'),
+    runningHead: $('#runningHead'),
+    runningSince: $('#runningSince'),
+    clock: $('#clock'),
+    timerCaption: $('#timerCaption'),
+    setupForm: $('#setupForm'),
+    subject: $('#subject'),
+    subjectField: $('#subject').closest('.field'),
+    content: $('#content'),
+    subjectChips: $('#subjectChips'),
+    startBtn: $('#startBtn'),
+    runningInfo: $('#runningInfo'),
+    runningSubject: $('#runningSubject'),
+    runningContent: $('#runningContent'),
+    stopBtn: $('#stopBtn'),
+    todayCount: $('#todayCount'),
+    todayList: $('#todayList'),
+    todayEmpty: $('#todayEmpty'),
+    archivePage: $('#archivePage'),
+    openArchive: $('#openArchive'),
+    closeArchive: $('#closeArchive'),
+    archiveStats: $('#archiveStats'),
+    archiveList: $('#archiveList'),
+    archiveEmpty: $('#archiveEmpty'),
+    exportBackup: $('#exportBackup'),
+    exportCsv: $('#exportCsv'),
+    importTrigger: $('#importTrigger'),
+    importFile: $('#importFile'),
+    editModal: $('#editModal'),
+    editSheet: $('#editModal .sheet'),
+    editMeta: $('#editMeta'),
+    editSubject: $('#editSubject'),
+    editContent: $('#editContent'),
+    editSubjectField: $('#editSubject').closest('.field'),
+    saveRecord: $('#saveRecord'),
+    deleteRecord: $('#deleteRecord'),
+    installModal: $('#installModal'),
+    installSheet: $('#installModal .sheet'),
+    installGuideIos: $('#installGuideIos'),
+    installGuideGeneric: $('#installGuideGeneric'),
+    installBrowserNote: $('#installBrowserNote'),
+    closeInstall: $('#closeInstall'),
+    copyLink: $('#copyLink'),
+    toast: $('#toast'),
+    installBtn: $('#installBtn')
+  };
+
+  let loadFailed = false;
+  let state = loadState();
+  let editingId = null;
+  let archiveReturnFocus = null;
+  let editorReturnFocus = null;
+  let installReturnFocus = null;
+  let lastSeenDate = Core.dateKey(Date.now());
+  let draftTimer = null;
+  let toastTimer = null;
+  let deferredInstallPrompt = null;
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return Core.normalizeState(null);
+      return Core.normalizeState(JSON.parse(raw));
+    } catch (_) {
+      loadFailed = true;
+      return Core.normalizeState(null);
+    }
+  }
+
+  function saveState() {
+    try {
+      state.sessions.sort(function (a, b) { return a.start - b.start; });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (_) {
+      showToast('无法保存数据，请检查浏览器存储空间');
+    }
+  }
+
+  function writeDraft() {
+    if (state.running) return;
+    try {
+      const draft = {
+        subject: dom.subject.value,
+        content: dom.content.value
+      };
+      if (draft.subject || draft.content) {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+      } else {
+        localStorage.removeItem(DRAFT_KEY);
+      }
+    } catch (_) {
+      /* 草稿保存失败不影响主流程 */
+    }
+  }
+
+  function scheduleDraftSave() {
+    if (draftTimer) window.clearTimeout(draftTimer);
+    draftTimer = window.setTimeout(writeDraft, 200);
+  }
+
+  function clearDraft() {
+    if (draftTimer) window.clearTimeout(draftTimer);
+    draftTimer = null;
+    try {
+      localStorage.removeItem(DRAFT_KEY);
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
+  function restoreDraft() {
+    if (state.running) return;
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY);
+      if (!raw) return;
+      const draft = JSON.parse(raw);
+      if (draft && typeof draft.subject === 'string') dom.subject.value = draft.subject;
+      if (draft && typeof draft.content === 'string') dom.content.value = draft.content;
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
+  function isStandalone() {
+    return window.matchMedia('(display-mode: standalone)').matches ||
+      window.navigator.standalone === true;
+  }
+
+  function isIOS() {
+    return /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  function isSafariOnIOS() {
+    if (!isIOS()) return false;
+    return /safari/i.test(navigator.userAgent) &&
+      !/crios|fxios|edgios|opios|micromessenger/i.test(navigator.userAgent);
+  }
+
+  function canShareBackup() {
+    try {
+      if (!navigator.share || !navigator.canShare || typeof File !== 'function') return false;
+      const probe = new File(['{}'], 'study-timer.json', { type: 'application/json' });
+      return navigator.canShare({ files: [probe] });
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function showToast(message) {
+    dom.toast.textContent = message;
+    dom.toast.classList.add('is-visible');
+    if (toastTimer) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () {
+      dom.toast.classList.remove('is-visible');
+    }, 2600);
+  }
+
+  function setCaption(text, isError) {
+    dom.timerCaption.textContent = text;
+    dom.timerCaption.classList.toggle('is-error', Boolean(isError));
+  }
+
+  function markSubjectInvalid(message) {
+    dom.subjectField.classList.add('is-invalid');
+    setCaption(message, true);
+  }
+
+  function clearSubjectInvalid() {
+    dom.subjectField.classList.remove('is-invalid');
+    if (!state.running) setCaption('准备开始', false);
+  }
+
+  function renderDate(now) {
+    const d = new Date(now);
+    dom.todayDate.textContent = d.getFullYear() + '年' + (d.getMonth() + 1) + '月' +
+      d.getDate() + '日 ' + Core.WEEKDAYS[d.getDay()];
+  }
+
+  function renderSubjectChoices() {
+    const names = state.recentSubjects.length ? state.recentSubjects : PRESET_SUBJECTS;
+    const fragment = document.createDocumentFragment();
+    names.forEach(function (name) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'chip';
+      button.dataset.subject = name;
+      button.textContent = name;
+      fragment.appendChild(button);
+    });
+    dom.subjectChips.replaceChildren(fragment);
+  }
+
+  function updateRunningText(now) {
+    if (!state.running) return;
+    const elapsed = Math.max(0, (now - state.running.start) / 1000);
+    const text = Core.formatClock(elapsed);
+    dom.clock.textContent = text;
+    if (document.title !== text + ' · 学习计时') {
+      document.title = text + ' · 学习计时';
+    }
+  }
+
+  function renderMode() {
+    const running = state.running;
+    document.body.classList.toggle('is-running', Boolean(running));
+    dom.runningHead.hidden = !running;
+    dom.setupForm.hidden = Boolean(running);
+    dom.runningInfo.hidden = !running;
+
+    if (running) {
+      dom.runningSince.textContent = Core.formatTimeOfDay(running.start) + ' 开始';
+      dom.runningSubject.textContent = running.subject;
+      dom.runningContent.textContent = running.content || '未填写具体内容';
+      dom.runningContent.style.opacity = running.content ? '' : '0.7';
+      setCaption('计时中 · 切到后台也不会停', false);
+    } else {
+      dom.clock.textContent = '00:00:00';
+      document.title = '学习计时';
+      dom.runningSince.textContent = '';
+      dom.runningSubject.textContent = '';
+      dom.runningContent.textContent = '';
+      if (!dom.timerCaption.classList.contains('is-error')) {
+        setCaption('准备开始', false);
+      }
+    }
+  }
+
+  function buildRecord(session) {
+    const li = document.createElement('li');
+    li.className = 'record';
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'record-btn';
+    button.dataset.editId = session.id;
+    button.setAttribute('aria-label', '编辑这条记录：' + session.subject + '，' +
+      Core.formatDuration(session.durationSec));
+
+    const top = document.createElement('div');
+    top.className = 'record-top';
+
+    const subject = document.createElement('span');
+    subject.className = 'record-subject';
+    subject.textContent = session.subject;
+
+    const duration = document.createElement('span');
+    duration.className = 'record-duration';
+    duration.textContent = Core.formatDuration(session.durationSec);
+
+    top.append(subject, duration);
+
+    const content = document.createElement('p');
+    content.className = 'record-content';
+    if (session.content) {
+      content.textContent = session.content;
+    } else {
+      content.textContent = '未填写具体内容';
+      content.classList.add('is-empty');
+    }
+
+    const time = document.createElement('div');
+    time.className = 'record-time';
+    time.textContent = Core.formatTimeOfDay(session.start) + '–' +
+      Core.formatTimeOfDay(session.end);
+
+    button.append(top, content, time);
+    li.appendChild(button);
+    return li;
+  }
+
+  function renderToday(now) {
+    const todayKey = Core.dateKey(now);
+    const todaySessions = state.sessions
+      .filter(function (session) { return session.date === todayKey; })
+      .sort(function (a, b) { return b.start - a.start; });
+
+    const total = Core.liveTotalForDate(state.sessions, state.running, todayKey, now);
+    dom.todayTotal.textContent = Core.formatDuration(total);
+    dom.todayCount.textContent = todaySessions.length + ' 段';
+
+    const fragment = document.createDocumentFragment();
+    todaySessions.forEach(function (session) {
+      fragment.appendChild(buildRecord(session));
+    });
+    dom.todayList.replaceChildren(fragment);
+    dom.todayEmpty.hidden = todaySessions.length > 0;
+  }
+
+  function renderArchive() {
+    const totals = Core.archiveTotals(state.sessions);
+    dom.archiveStats.textContent = totals.count
+      ? '累计 ' + Core.formatDuration(totals.totalSec) + ' · ' + totals.days + ' 天 · ' +
+        totals.count + ' 段'
+      : '还没有归档记录';
+    dom.archiveEmpty.hidden = totals.count > 0;
+
+    const groups = Core.groupByDate(state.sessions);
+    const months = [];
+
+    groups.forEach(function (group) {
+      const monthKey = group.date.slice(0, 7);
+      let month = months.length ? months[months.length - 1] : null;
+      if (!month || month.key !== monthKey) {
+        month = { key: monthKey, totalSec: 0, groups: [] };
+        months.push(month);
+      }
+      month.totalSec += group.totalSec;
+      month.groups.push(group);
+    });
+
+    const fragment = document.createDocumentFragment();
+    months.forEach(function (month) {
+      const section = document.createElement('section');
+      section.className = 'archive-month';
+
+      const head = document.createElement('div');
+      head.className = 'month-head';
+      const title = document.createElement('h3');
+      title.className = 'month-title';
+      title.textContent = Core.monthLabel(month.key);
+      const monthTotal = document.createElement('span');
+      monthTotal.textContent = Core.formatDuration(month.totalSec);
+      head.append(title, monthTotal);
+      section.appendChild(head);
+
+      month.groups.forEach(function (group) {
+        const block = document.createElement('div');
+        block.className = 'day-block';
+
+        const dayHead = document.createElement('div');
+        dayHead.className = 'day-head';
+        const dayTitle = document.createElement('strong');
+        dayTitle.textContent = Core.dateLabel(group.date);
+        const dayMeta = document.createElement('span');
+        dayMeta.textContent = Core.weekdayName(group.date) + ' · ' +
+          Core.formatDuration(group.totalSec);
+        dayHead.append(dayTitle, dayMeta);
+        block.appendChild(dayHead);
+
+        const list = document.createElement('ul');
+        list.className = 'record-list';
+        group.sessions.forEach(function (session) {
+          list.appendChild(buildRecord(session));
+        });
+        block.appendChild(list);
+        section.appendChild(block);
+      });
+
+      fragment.appendChild(section);
+    });
+
+    dom.archiveList.replaceChildren(fragment);
+  }
+
+  function renderAll() {
+    const now = Date.now();
+    lastSeenDate = Core.dateKey(now);
+    renderDate(now);
+    renderSubjectChoices();
+    renderMode();
+    if (state.running) updateRunningText(now);
+    renderToday(now);
+    if (!dom.archivePage.hidden) renderArchive();
+  }
+
+  function startSession() {
+    if (state.running) return;
+
+    const subject = dom.subject.value.trim();
+    if (!subject) {
+      markSubjectInvalid('先写一下学科');
+      dom.subject.focus();
+      return;
+    }
+
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+
+    const now = Date.now();
+    state.running = {
+      id: Core.uid(),
+      subject: Core.cleanSubject(subject),
+      content: Core.cleanContent(dom.content.value),
+      start: now
+    };
+    state.recentSubjects = Core.addRecentSubject(state.recentSubjects, subject);
+    clearDraft();
+    clearSubjectInvalid();
+    saveState();
+    renderAll();
+  }
+
+  function stopSession() {
+    const running = state.running;
+    if (!running) return;
+
+    const end = Date.now();
+    const elapsed = end - running.start;
+
+    if (elapsed < 1000) {
+      state.running = null;
+      saveState();
+      renderAll();
+      showToast('不足 1 秒，本次没有记录');
+      return;
+    }
+
+    const segments = Core.splitSession({
+      id: running.id,
+      subject: running.subject,
+      content: running.content,
+      start: running.start,
+      end: end
+    });
+
+    state.sessions = state.sessions.concat(segments);
+    state.sessions.sort(function (a, b) { return a.start - b.start; });
+    state.running = null;
+    state.recentSubjects = Core.addRecentSubject(state.recentSubjects, running.subject);
+    saveState();
+
+    dom.subject.value = running.subject;
+    dom.content.value = '';
+    clearDraft();
+    writeDraft();
+    renderAll();
+
+    const totalSec = segments.reduce(function (sum, item) {
+      return sum + item.durationSec;
+    }, 0);
+    showToast('已记录 · ' + Core.formatDuration(totalSec));
+  }
+
+  function syncScrollLock() {
+    const locked = !dom.archivePage.hidden || !dom.editModal.hidden ||
+      !dom.installModal.hidden;
+    document.body.classList.toggle('has-overlay', locked);
+  }
+
+  function openArchive() {
+    archiveReturnFocus = document.activeElement;
+    dom.archivePage.hidden = false;
+    dom.archivePage.scrollTop = 0;
+    renderArchive();
+    syncScrollLock();
+    dom.closeArchive.focus({ preventScroll: true });
+  }
+
+  function closeArchive() {
+    if (!dom.editModal.hidden) closeEditor();
+    dom.archivePage.hidden = true;
+    syncScrollLock();
+    if (archiveReturnFocus && archiveReturnFocus.isConnected) {
+      archiveReturnFocus.focus({ preventScroll: true });
+    }
+  }
+
+  function openEditor(id) {
+    const session = state.sessions.find(function (item) { return item.id === id; });
+    if (!session) return;
+
+    editorReturnFocus = document.activeElement;
+    editingId = id;
+    dom.editSubject.value = session.subject;
+    dom.editContent.value = session.content;
+    dom.editMeta.textContent = Core.dateLabel(session.date) + ' · ' +
+      Core.weekdayName(session.date) + ' · ' + Core.formatTimeOfDay(session.start) + '–' +
+      Core.formatTimeOfDay(session.end) + ' · ' + Core.formatDuration(session.durationSec);
+    dom.editSubjectField.classList.remove('is-invalid');
+    dom.editModal.hidden = false;
+    syncScrollLock();
+    dom.editSheet.focus({ preventScroll: true });
+  }
+
+  function closeEditor() {
+    dom.editModal.hidden = true;
+    dom.editSubjectField.classList.remove('is-invalid');
+    editingId = null;
+    syncScrollLock();
+    if (editorReturnFocus && editorReturnFocus.isConnected) {
+      editorReturnFocus.focus({ preventScroll: true });
+    } else if (!dom.archivePage.hidden) {
+      dom.closeArchive.focus({ preventScroll: true });
+    }
+  }
+
+  function openInstallGuide() {
+    installReturnFocus = document.activeElement;
+
+    const ios = isIOS();
+    dom.installGuideIos.hidden = !ios;
+    dom.installGuideGeneric.hidden = ios;
+
+    let browserNote = '';
+    if (ios && /micromessenger/i.test(navigator.userAgent)) {
+      browserNote = '当前是微信内置浏览器，请先点右上角「…」→「在 Safari 中打开」，再按上面步骤添加。';
+    } else if (ios && !isSafariOnIOS()) {
+      browserNote = '当前不是 Safari。请复制下面的网址，在 Safari 中打开后再添加。';
+    }
+    dom.installBrowserNote.textContent = browserNote;
+    dom.installBrowserNote.hidden = !browserNote;
+
+    dom.installModal.hidden = false;
+    syncScrollLock();
+    dom.installSheet.focus({ preventScroll: true });
+  }
+
+  function closeInstallGuide() {
+    dom.installModal.hidden = true;
+    syncScrollLock();
+    if (installReturnFocus && installReturnFocus.isConnected) {
+      installReturnFocus.focus({ preventScroll: true });
+    }
+  }
+
+  function legacyCopyText(text) {
+    return new Promise(function (resolve, reject) {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.top = '0';
+      area.style.left = '-9999px';
+      document.body.appendChild(area);
+      area.select();
+      area.setSelectionRange(0, area.value.length);
+      let copied = false;
+      try {
+        copied = document.execCommand('copy');
+      } catch (_) {
+        copied = false;
+      }
+      area.remove();
+      if (copied) resolve();
+      else reject(new Error('copy failed'));
+    });
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).catch(function () {
+        return legacyCopyText(text);
+      });
+    }
+    return legacyCopyText(text);
+  }
+
+  function copyCurrentLink() {
+    copyText(location.href).then(function () {
+      showToast('网址已复制，去 Safari 粘贴打开');
+    }).catch(function () {
+      showToast('复制失败，请手动复制地址栏网址');
+    });
+  }
+
+  function saveEditedRecord() {
+    if (!editingId) return;
+    const subject = dom.editSubject.value.trim();
+    if (!subject) {
+      dom.editSubjectField.classList.add('is-invalid');
+      dom.editSubject.focus();
+      showToast('学科不能为空');
+      return;
+    }
+
+    const session = state.sessions.find(function (item) { return item.id === editingId; });
+    if (!session) {
+      closeEditor();
+      return;
+    }
+
+    session.subject = Core.cleanSubject(subject);
+    session.content = Core.cleanContent(dom.editContent.value);
+    state.recentSubjects = Core.addRecentSubject(state.recentSubjects, subject);
+    saveState();
+    renderSubjectChoices();
+    renderToday(Date.now());
+    renderArchive();
+    closeEditor();
+    showToast('已保存');
+  }
+
+  function deleteEditedRecord() {
+    if (!editingId) return;
+    if (!window.confirm('删除这条记录？此操作无法撤销。')) return;
+
+    state.sessions = state.sessions.filter(function (item) { return item.id !== editingId; });
+    saveState();
+    renderToday(Date.now());
+    renderArchive();
+    closeEditor();
+    showToast('已删除');
+  }
+
+  function downloadFile(filename, text, mimeType) {
+    const blob = new Blob([text], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+  }
+
+  function shareOrDownload(filename, text, mimeType) {
+    if (typeof File === 'function' && navigator.share && navigator.canShare) {
+      try {
+        const file = new File([text], filename, { type: mimeType });
+        if (navigator.canShare({ files: [file] })) {
+          navigator.share({ files: [file], title: filename }).catch(function (error) {
+            if (error && error.name === 'AbortError') return;
+            downloadFile(filename, text, mimeType);
+            showToast('已导出');
+          });
+          return true;
+        }
+      } catch (_) {
+        /* 分享不可用时走下载 */
+      }
+    }
+    downloadFile(filename, text, mimeType);
+    return false;
+  }
+
+  function exportBackup() {
+    if (!state.sessions.length) {
+      showToast('还没有记录可导出');
+      return;
+    }
+    const data = Core.toBackup(state.sessions, state.recentSubjects);
+    const filename = '学习计时备份-' + Core.dateKey(Date.now()) + '.json';
+    const shared = shareOrDownload(filename, JSON.stringify(data, null, 2),
+      'application/json;charset=utf-8');
+    if (!shared) showToast('备份已导出');
+  }
+
+  function exportCsv() {
+    if (!state.sessions.length) {
+      showToast('还没有记录可导出');
+      return;
+    }
+    const filename = '学习计时-' + Core.dateKey(Date.now()) + '.csv';
+    const shared = shareOrDownload(filename, '\ufeff' + Core.toCsv(state.sessions),
+      'text/csv;charset=utf-8');
+    if (!shared) showToast('CSV 已导出');
+  }
+
+  function importBackupFile(file) {
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      showToast('文件太大，无法导入');
+      return;
+    }
+
+    file.text().then(function (text) {
+      const backup = Core.parseBackup(text);
+      if (!backup) {
+        showToast('无法识别这个备份文件');
+        return;
+      }
+      const result = Core.mergeSessions(state.sessions, backup.sessions);
+      if (!result.added) {
+        showToast('没有新的记录');
+        return;
+      }
+      state.sessions = result.sessions;
+      backup.recentSubjects.forEach(function (name) {
+        state.recentSubjects = Core.addRecentSubject(state.recentSubjects, name);
+      });
+      saveState();
+      renderSubjectChoices();
+      renderToday(Date.now());
+      renderArchive();
+      showToast('已导入 ' + result.added + ' 条记录');
+    }).catch(function () {
+      showToast('读取文件失败');
+    });
+  }
+
+  function handleInstall() {
+    if (isStandalone()) {
+      showToast('已经安装到桌面了');
+      return;
+    }
+
+    if (deferredInstallPrompt) {
+      const promptEvent = deferredInstallPrompt;
+      deferredInstallPrompt = null;
+      promptEvent.prompt();
+      promptEvent.userChoice.then(function (choice) {
+        if (choice && choice.outcome === 'accepted') {
+          showToast('正在安装');
+        }
+      }).catch(function () {
+        /* ignore */
+      });
+      return;
+    }
+
+    openInstallGuide();
+  }
+
+  function bindEvents() {
+    dom.setupForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      startSession();
+    });
+
+    dom.stopBtn.addEventListener('click', stopSession);
+
+    dom.subject.addEventListener('input', function () {
+      clearSubjectInvalid();
+      scheduleDraftSave();
+    });
+
+    dom.content.addEventListener('input', scheduleDraftSave);
+
+    dom.subjectChips.addEventListener('click', function (event) {
+      const button = event.target.closest('button[data-subject]');
+      if (!button) return;
+      dom.subject.value = button.dataset.subject;
+      clearSubjectInvalid();
+      scheduleDraftSave();
+    });
+
+    dom.todayList.addEventListener('click', function (event) {
+      const button = event.target.closest('button[data-edit-id]');
+      if (!button) return;
+      openEditor(button.dataset.editId);
+    });
+
+    dom.archiveList.addEventListener('click', function (event) {
+      const button = event.target.closest('button[data-edit-id]');
+      if (!button) return;
+      openEditor(button.dataset.editId);
+    });
+
+    dom.openArchive.addEventListener('click', openArchive);
+    dom.closeArchive.addEventListener('click', closeArchive);
+
+    dom.editModal.addEventListener('click', function (event) {
+      if (event.target.closest('[data-close-edit]')) closeEditor();
+    });
+
+    dom.installModal.addEventListener('click', function (event) {
+      if (event.target.closest('[data-close-install]')) closeInstallGuide();
+    });
+
+    dom.closeInstall.addEventListener('click', closeInstallGuide);
+    dom.copyLink.addEventListener('click', copyCurrentLink);
+
+    dom.editSubject.addEventListener('input', function () {
+      dom.editSubjectField.classList.remove('is-invalid');
+    });
+
+    dom.saveRecord.addEventListener('click', saveEditedRecord);
+    dom.deleteRecord.addEventListener('click', deleteEditedRecord);
+
+    dom.exportBackup.addEventListener('click', exportBackup);
+    dom.exportCsv.addEventListener('click', exportCsv);
+
+    dom.importTrigger.addEventListener('click', function () {
+      dom.importFile.click();
+    });
+
+    dom.importFile.addEventListener('change', function () {
+      const file = dom.importFile.files && dom.importFile.files[0];
+      importBackupFile(file);
+      dom.importFile.value = '';
+    });
+
+    dom.installBtn.addEventListener('click', handleInstall);
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape') return;
+      if (!dom.installModal.hidden) {
+        closeInstallGuide();
+      } else if (!dom.editModal.hidden) {
+        closeEditor();
+      } else if (!dom.archivePage.hidden) {
+        closeArchive();
+      }
+    });
+
+    window.addEventListener('beforeinstallprompt', function (event) {
+      event.preventDefault();
+      deferredInstallPrompt = event;
+    });
+
+    window.addEventListener('appinstalled', function () {
+      deferredInstallPrompt = null;
+      dom.installBtn.hidden = true;
+      if (!dom.installModal.hidden) closeInstallGuide();
+      showToast('已安装到桌面');
+    });
+
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) renderAll();
+    });
+
+    window.addEventListener('pageshow', function (event) {
+      if (event.persisted) renderAll();
+    });
+
+    window.addEventListener('beforeunload', function () {
+      if (!state.running) writeDraft();
+    });
+  }
+
+  function startTicker() {
+    window.setInterval(function () {
+      const now = Date.now();
+      if (state.running) {
+        updateRunningText(now);
+        const todayKey = Core.dateKey(now);
+        dom.todayTotal.textContent = Core.formatDuration(
+          Core.liveTotalForDate(state.sessions, state.running, todayKey, now)
+        );
+        if (todayKey !== lastSeenDate) {
+          lastSeenDate = todayKey;
+          renderAll();
+        }
+      } else {
+        const todayKey = Core.dateKey(now);
+        if (todayKey !== lastSeenDate) {
+          lastSeenDate = todayKey;
+          renderAll();
+        }
+      }
+    }, 250);
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').catch(function () {
+        /* 离线缓存失败不影响使用 */
+      });
+    });
+  }
+
+  function init() {
+    bindEvents();
+    restoreDraft();
+    renderAll();
+    startTicker();
+    registerServiceWorker();
+
+    if (isStandalone()) {
+      dom.installBtn.hidden = true;
+    } else if (isIOS()) {
+      dom.installBtn.textContent = '添加到主屏幕';
+    }
+
+    if (canShareBackup()) {
+      dom.exportBackup.textContent = '分享备份';
+      dom.exportCsv.textContent = '分享 CSV';
+    }
+
+    if (loadFailed) {
+      showToast('本机记录读取失败，已从空记录开始');
+    }
+  }
+
+  init();
+})();

@@ -1,0 +1,430 @@
+'use strict';
+
+/*
+ * 开发用浏览器检查：需要先以 --remote-debugging-port=9222 启动 Chrome。
+ * 用法见 README；会在 shots/ 下生成手机尺寸截图。
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+
+const PORT = 9222;
+const APP_URL = process.env.APP_URL || 'http://127.0.0.1:4173/';
+const SHOTS = path.join(__dirname, '..', 'shots');
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+class Client {
+  constructor(url) {
+    this.url = url;
+    this.nextId = 0;
+    this.pending = new Map();
+    this.socket = null;
+  }
+
+  open() {
+    return new Promise((resolve, reject) => {
+      const socket = new WebSocket(this.url);
+      this.socket = socket;
+      socket.addEventListener('open', () => resolve());
+      socket.addEventListener('error', (event) => reject(event.error || new Error('WebSocket error')));
+      socket.addEventListener('message', (event) => {
+        const message = JSON.parse(event.data);
+        if (message.id && this.pending.has(message.id)) {
+          const entry = this.pending.get(message.id);
+          this.pending.delete(message.id);
+          if (message.error) entry.reject(new Error(message.error.message));
+          else entry.resolve(message.result);
+        }
+      });
+    });
+  }
+
+  send(method, params = {}) {
+    const id = ++this.nextId;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.socket.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  async evaluate(expression) {
+    const result = await this.send('Runtime.evaluate', {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+      userGesture: true
+    });
+    if (result.exceptionDetails) {
+      const detail = result.exceptionDetails.exception && result.exceptionDetails.exception.description;
+      throw new Error(detail || result.exceptionDetails.text || '页面脚本执行失败');
+    }
+    return result.result.value;
+  }
+
+  async screenshot(name) {
+    const result = await this.send('Page.captureScreenshot', {
+      format: 'png',
+      fromSurface: true,
+      captureBeyondViewport: false
+    });
+    fs.mkdirSync(SHOTS, { recursive: true });
+    fs.writeFileSync(path.join(SHOTS, name), Buffer.from(result.data, 'base64'));
+  }
+
+  close() {
+    if (this.socket) this.socket.close();
+  }
+}
+
+async function findTarget() {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${PORT}/json/list`);
+      const targets = await response.json();
+      const page = targets.find((item) => item.type === 'page' && item.url.startsWith(APP_URL));
+      if (page) return page;
+    } catch (_) {
+      /* Chrome 还没启动好 */
+    }
+    await sleep(200);
+  }
+  throw new Error('没有找到 Chrome 调试目标，请确认浏览器已启动');
+}
+
+async function main() {
+  const target = await findTarget();
+  const client = new Client(target.webSocketDebuggerUrl);
+  await client.open();
+
+  try {
+    await client.send('Page.enable');
+    await client.send('Runtime.enable');
+    await client.send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 2,
+      mobile: true,
+      screenWidth: 390,
+      screenHeight: 844
+    });
+
+    async function waitForApp(timeoutMs = 20000) {
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < timeoutMs) {
+        const ready = await client.evaluate(`(() => {
+          return document.readyState === 'complete' &&
+            document.styleSheets.length > 0 &&
+            Boolean(document.querySelector('#setupForm')) &&
+            getComputedStyle(document.body).margin === '0px';
+        })()`);
+        if (ready) return;
+        await sleep(300);
+      }
+      throw new Error('页面样式加载超时');
+    }
+
+    await client.evaluate(`localStorage.clear()`);
+    await client.send('Page.navigate', { url: APP_URL });
+    await waitForApp();
+
+    const layout = await client.evaluate(`(() => {
+      const rect = (selector) => {
+        const node = document.querySelector(selector);
+        if (!node) return null;
+        const box = node.getBoundingClientRect();
+        return { x: box.x, width: box.width, right: box.right, top: box.y, height: box.height };
+      };
+      const overflows = Array.from(document.querySelectorAll('body *'))
+        .filter((node) => {
+          const style = getComputedStyle(node);
+          if (style.position === 'fixed' || style.display === 'none') return false;
+          return node.getBoundingClientRect().right > window.innerWidth + 1;
+        })
+        .slice(0, 8)
+        .map((node) => (node.id ? '#' + node.id : node.className || node.tagName));
+      return {
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        scrollWidth: document.documentElement.scrollWidth,
+        app: rect('.app'),
+        card: rect('.timer-card'),
+        clock: rect('.clock'),
+        archiveButton: rect('#openArchive'),
+        todayTotal: rect('#todayTotal'),
+        todayTotalText: document.querySelector('#todayTotal').textContent,
+        overflows
+      };
+    })()`);
+
+    console.log('布局：', JSON.stringify(layout));
+    assert.equal(layout.innerWidth, 390);
+    assert.equal(layout.scrollWidth, 390, '页面不能出现横向滚动');
+    assert.ok(layout.archiveButton && layout.archiveButton.right <= 390, '归档按钮应在屏幕内');
+    assert.ok(layout.todayTotal && layout.todayTotal.right <= 390, '今日累计应在屏幕内');
+    assert.ok(layout.card.right <= 390, '计时卡片应在屏幕内');
+    assert.equal(layout.todayTotalText, '0 分钟');
+
+    const manifest = await client.send('Page.getAppManifest');
+    console.log('PWA manifest：', JSON.stringify({
+      url: manifest.url,
+      errors: manifest.errors,
+      hasData: Boolean(manifest.data)
+    }));
+    assert.deepEqual(manifest.errors, []);
+
+    await client.screenshot('e2e-home.png');
+
+    const started = await client.evaluate(`(() => {
+      const subject = document.querySelector('#subject');
+      subject.value = '数学';
+      subject.dispatchEvent(new Event('input', { bubbles: true }));
+      const content = document.querySelector('#content');
+      content.value = '高数 3.2 洛必达法则 + 10 道题';
+      content.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#startBtn').click();
+      return {
+        runningClass: document.body.classList.contains('is-running'),
+        formHidden: document.querySelector('#setupForm').hidden,
+        stopVisible: !document.querySelector('#stopBtn').hidden,
+        stored: Boolean(JSON.parse(localStorage.getItem('study-timer.v1')).running)
+      };
+    })()`);
+
+    console.log('开始计时：', JSON.stringify(started));
+    assert.deepEqual(started, {
+      runningClass: true,
+      formHidden: true,
+      stopVisible: true,
+      stored: true
+    });
+
+    await sleep(4000);
+    const running = await client.evaluate(`(() => {
+      const state = JSON.parse(localStorage.getItem('study-timer.v1'));
+      return {
+        clock: document.querySelector('#clock').textContent,
+        runningSubject: document.querySelector('#runningSubject').textContent,
+        runningContent: document.querySelector('#runningContent').textContent,
+        todayTotal: document.querySelector('#todayTotal').textContent,
+        start: state.running.start
+      };
+    })()`);
+
+    console.log('计时中：', JSON.stringify(running));
+    assert.match(running.clock, /^00:00:\d{2}$/);
+    assert.ok(Number(running.clock.slice(-2)) >= 2, '计时应该在走');
+    assert.equal(running.runningSubject, '数学');
+    assert.match(running.runningContent, /洛必达/);
+    await client.screenshot('e2e-running.png');
+
+    await client.evaluate(`document.querySelector('#stopBtn').click()`);
+    await sleep(400);
+
+    const stopped = await client.evaluate(`(() => {
+      const state = JSON.parse(localStorage.getItem('study-timer.v1'));
+      return {
+        sessionCount: state.sessions.length,
+        running: state.running,
+        duration: state.sessions[0] && state.sessions[0].durationSec,
+        subject: state.sessions[0] && state.sessions[0].subject,
+        todayRecords: document.querySelectorAll('#todayList .record').length,
+        todayTotal: document.querySelector('#todayTotal').textContent,
+        clock: document.querySelector('#clock').textContent,
+        subjectValue: document.querySelector('#subject').value
+      };
+    })()`);
+
+    console.log('结束计时：', JSON.stringify(stopped));
+    assert.equal(stopped.sessionCount, 1);
+    assert.equal(stopped.running, null);
+    assert.ok(stopped.duration >= 2);
+    assert.equal(stopped.subject, '数学');
+    assert.equal(stopped.todayRecords, 1);
+    assert.notEqual(stopped.todayTotal, '0 分钟');
+    assert.equal(stopped.clock, '00:00:00');
+    assert.equal(stopped.subjectValue, '数学');
+    await client.screenshot('e2e-recorded.png');
+
+    await client.evaluate(`document.querySelector('#openArchive').click()`);
+    await sleep(300);
+
+    const archive = await client.evaluate(`(() => ({
+      visible: !document.querySelector('#archivePage').hidden,
+      stats: document.querySelector('#archiveStats').textContent,
+      records: document.querySelectorAll('#archiveList .record').length,
+      month: document.querySelector('#archiveList .month-head') && document.querySelector('#archiveList .month-head').textContent,
+      scrollWidth: document.documentElement.scrollWidth
+    }))()`);
+
+    console.log('归档：', JSON.stringify(archive));
+    assert.equal(archive.visible, true);
+    assert.match(archive.stats, /1 段/);
+    assert.equal(archive.records, 1);
+    assert.match(archive.month, /2026年11月/);
+    assert.equal(archive.scrollWidth, 390);
+    await client.screenshot('e2e-archive.png');
+
+    await client.evaluate(`document.querySelector('#archiveList .record-btn').click()`);
+    await sleep(300);
+    assert.equal(await client.evaluate(`document.querySelector('#editModal').hidden`), false);
+    await client.screenshot('e2e-edit.png');
+
+    const edited = await client.evaluate(`(() => {
+      const input = document.querySelector('#editSubject');
+      input.value = '高数';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const content = document.querySelector('#editContent');
+      content.value = '第三章 洛必达法则，完成 10 道练习';
+      document.querySelector('#saveRecord').click();
+      const state = JSON.parse(localStorage.getItem('study-timer.v1'));
+      return {
+        modalHidden: document.querySelector('#editModal').hidden,
+        subject: state.sessions[0].subject,
+        content: state.sessions[0].content,
+        archiveText: document.querySelector('#archiveList').textContent
+      };
+    })()`);
+
+    console.log('编辑：', JSON.stringify(edited));
+    assert.equal(edited.modalHidden, true);
+    assert.equal(edited.subject, '高数');
+    assert.match(edited.content, /10 道练习/);
+    assert.match(edited.archiveText, /高数/);
+
+    await client.evaluate(`document.querySelector('#closeArchive').click()`);
+    await sleep(150);
+    await client.send('Page.reload', { ignoreCache: false });
+    await waitForApp();
+
+    const reloaded = await client.evaluate(`(() => ({
+      records: document.querySelectorAll('#todayList .record').length,
+      subject: document.querySelector('#todayList .record-subject').textContent,
+      todayTotal: document.querySelector('#todayTotal').textContent,
+      width: window.innerWidth,
+      scrollWidth: document.documentElement.scrollWidth
+    }))()`);
+
+    console.log('刷新后：', JSON.stringify(reloaded));
+    assert.equal(reloaded.records, 1);
+    assert.equal(reloaded.subject, '高数');
+    assert.notEqual(reloaded.todayTotal, '0 分钟');
+    assert.equal(reloaded.scrollWidth, 390);
+    await client.screenshot('e2e-reload.png');
+
+    await client.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-color-scheme', value: 'light' }]
+    });
+    await sleep(250);
+    await client.screenshot('e2e-light.png');
+
+    await client.send('Emulation.setDeviceMetricsOverride', {
+      width: 320,
+      height: 720,
+      deviceScaleFactor: 2,
+      mobile: true,
+      screenWidth: 320,
+      screenHeight: 720
+    });
+    await sleep(250);
+    const narrow = await client.evaluate(`(() => ({
+      width: window.innerWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      clock: document.querySelector('#clock').getBoundingClientRect().toJSON(),
+      card: document.querySelector('.timer-card').getBoundingClientRect().toJSON(),
+      overflow: Array.from(document.querySelectorAll('body *')).filter((node) => {
+        const style = getComputedStyle(node);
+        if (style.position === 'fixed' || style.display === 'none') return false;
+        return node.getBoundingClientRect().right > window.innerWidth + 1;
+      }).map((node) => node.id || node.className || node.tagName)
+    }))()`);
+
+    console.log('320px 窄屏：', JSON.stringify(narrow));
+    assert.equal(narrow.width, 320);
+    assert.equal(narrow.scrollWidth, 320);
+    assert.deepEqual(narrow.overflow, []);
+    await client.screenshot('e2e-320.png');
+
+    await client.send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 2,
+      mobile: true,
+      screenWidth: 390,
+      screenHeight: 844
+    });
+    await client.send('Network.enable');
+    const swReady = await client.evaluate(`Promise.race([
+      navigator.serviceWorker.ready.then(() => true),
+      new Promise((resolve) => setTimeout(() => resolve(false), 4000))
+    ])`);
+    const registrations = await client.evaluate(`navigator.serviceWorker.getRegistrations()
+      .then((items) => items.map((item) => ({
+        scope: item.scope,
+        active: item.active && item.active.state,
+        waiting: item.waiting && item.waiting.state,
+        installing: item.installing && item.installing.state
+      })))`);
+    let controlled = await client.evaluate(
+      `navigator.serviceWorker.controller ? true : false`
+    );
+    console.log('Service Worker：', JSON.stringify({ swReady, registrations, controlled }));
+
+    if (!controlled) {
+      await client.send('Page.reload', { ignoreCache: false });
+      await waitForApp();
+      controlled = await client.evaluate(
+        `navigator.serviceWorker.controller ? true : false`
+      );
+      console.log('第二次刷新后 Service Worker 控制：', controlled);
+    }
+    assert.equal(controlled, true, 'Service Worker 应已接管页面');
+    await client.send('Network.emulateNetworkConditions', {
+      offline: true,
+      latency: 0,
+      downloadThroughput: 0,
+      uploadThroughput: 0
+    });
+    await client.send('Page.reload', { ignoreCache: false });
+    await waitForApp();
+    await sleep(300);
+
+    await client.screenshot('e2e-offline.png');
+    const offline = await client.evaluate(`(() => {
+      const subject = document.querySelector('#todayList .record-subject');
+      return {
+        title: document.title,
+        readyState: document.readyState,
+        controlled: Boolean(navigator.serviceWorker.controller),
+        records: document.querySelectorAll('#todayList .record').length,
+        subject: subject ? subject.textContent : null,
+        body: document.body ? document.body.innerText.slice(0, 300) : null
+      };
+    })()`);
+
+    console.log('离线刷新：', JSON.stringify(offline));
+    assert.equal(offline.records, 1);
+    assert.equal(offline.subject, '高数');
+    await client.send('Network.emulateNetworkConditions', {
+      offline: false,
+      latency: 0,
+      downloadThroughput: -1,
+      uploadThroughput: -1
+    });
+
+    console.log('\n浏览器检查全部通过，截图已保存到 shots/。');
+  } finally {
+    try {
+      await client.send('Browser.close');
+    } catch (_) {
+      /* 浏览器可能已经关闭 */
+    }
+    client.close();
+  }
+}
+
+main().catch((error) => {
+  console.error(error.stack || error.message);
+  process.exitCode = 1;
+});
