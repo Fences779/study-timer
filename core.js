@@ -63,6 +63,26 @@
     return addDays(value, 1);
   }
 
+  function startOfWeek(value) {
+    const d = asDate(value);
+    const offset = (d.getDay() + 6) % 7;
+    return startOfDay(addDays(d, -offset));
+  }
+
+  function weeklySeconds(sessions, running, now) {
+    const stamp = now == null ? Date.now() : now;
+    const from = startOfWeek(stamp);
+    let milliseconds = 0;
+
+    (Array.isArray(sessions) ? sessions : []).forEach(function (session) {
+      milliseconds += overlapMs(session.start, session.end, from, stamp);
+    });
+    if (running && Number.isFinite(running.start)) {
+      milliseconds += overlapMs(running.start, stamp, from, stamp);
+    }
+    return milliseconds / 1000;
+  }
+
   function formatClock(totalSeconds) {
     const total = Math.max(0, Math.floor(Number(totalSeconds) || 0));
     const hours = Math.floor(total / 3600);
@@ -374,6 +394,8 @@
     startOfDay: startOfDay,
     addDays: addDays,
     nextDayStart: nextDayStart,
+    startOfWeek: startOfWeek,
+    weeklySeconds: weeklySeconds,
     formatClock: formatClock,
     formatDuration: formatDuration,
     formatTimeOfDay: formatTimeOfDay,

@@ -152,13 +152,17 @@ async function main() {
         app: rect('.app'),
         card: rect('.timer-card'),
         clock: rect('.clock'),
-        archiveButton: rect('#openArchive'),
+        todayLine: rect('#todayLine'),
+        dockTotal: rect('#openTotal'),
+        drawerTab: rect('#drawerTab'),
         todayTotal: rect('#todayTotal'),
         todayTotalText: document.querySelector('#todayTotal').textContent,
+        weekTotalText: document.querySelector('#weekTotal').textContent,
         title: document.querySelector('h1').textContent,
         clockText: document.querySelector('#clock').textContent,
         allTimeText: document.querySelector('#allTimeTotal').textContent,
         allTimeMeta: document.querySelector('#allTimeMeta').textContent,
+        drawerOpen: document.querySelector('#todayDrawer').classList.contains('is-open'),
         subjectWidth: rect('#subject').width,
         chipTexts: Array.from(document.querySelectorAll('.chip')).map((node) => node.textContent),
         contentOpen: document.querySelector('#contentPanel').open,
@@ -176,15 +180,18 @@ async function main() {
     console.log('布局：', JSON.stringify(layout));
     assert.equal(layout.innerWidth, 390);
     assert.equal(layout.scrollWidth, 390, '页面不能出现横向滚动');
-    assert.ok(layout.archiveButton && layout.archiveButton.right <= 390, '归档按钮应在屏幕内');
+    assert.ok(layout.drawerTab && layout.drawerTab.right <= 390, '今日记录入口应在屏幕内');
+    assert.ok(layout.dockTotal && layout.dockTotal.x < 100, '全部记录应在左下角');
     assert.ok(layout.todayTotal && layout.todayTotal.right <= 390, '今日累计应在屏幕内');
     assert.ok(layout.card.right <= 390, '计时卡片应在屏幕内');
     assert.equal(layout.todayTotalText, '0 分钟');
+    assert.equal(layout.weekTotalText, '0 分钟');
     assert.match(layout.title, /^2026年/);
     assert.notEqual(layout.title, '学习计时');
     assert.equal(layout.clockText, '00:00');
     assert.equal(layout.allTimeText, '0 分钟');
     assert.equal(layout.allTimeMeta, '0 天 · 0 段');
+    assert.equal(layout.drawerOpen, false);
     assert.ok(layout.subjectWidth < layout.card.width, '学科框应比卡片窄');
     assert.deepEqual(layout.chipTexts, ['数学', '英语', '语文', '物理', '化学', '生物']);
     assert.equal(layout.contentOpen, false);
@@ -279,7 +286,24 @@ async function main() {
     assert.equal(stopped.contentOpen, false);
     await client.screenshot('e2e-recorded.png');
 
-    await client.evaluate(`document.querySelector('#openArchive').click()`);
+    await client.evaluate(`document.querySelector('#drawerTab').click()`);
+    await sleep(420);
+    const drawer = await client.evaluate(`(() => ({
+      open: document.querySelector('#todayDrawer').classList.contains('is-open'),
+      records: document.querySelectorAll('#todayList .record').length,
+      count: document.querySelector('#todayCount').textContent,
+      ariaHidden: document.querySelector('#todayDrawer').getAttribute('aria-hidden')
+    }))()`);
+    console.log('今日记录抽屉：', JSON.stringify(drawer));
+    assert.equal(drawer.open, true);
+    assert.equal(drawer.records, 1);
+    assert.equal(drawer.count, '1 段');
+    assert.equal(drawer.ariaHidden, 'false');
+    await client.screenshot('e2e-drawer.png');
+    await client.evaluate(`document.querySelector('#drawerHandle').click()`);
+    await sleep(380);
+
+    await client.evaluate(`document.querySelector('#openTotal').click()`);
     await sleep(300);
 
     const archive = await client.evaluate(`(() => ({
@@ -326,6 +350,9 @@ async function main() {
         content: state.sessions[0].content,
         duration: state.sessions[0].durationSec,
         date: state.sessions[0].date,
+        weekTotal: document.querySelector('#weekTotal').textContent,
+        auditVisible: !document.querySelector('#auditSection').hidden,
+        auditText: document.querySelector('#auditList').textContent,
         archiveText: document.querySelector('#archiveList').textContent
       };
     })()`);
@@ -335,6 +362,11 @@ async function main() {
     assert.equal(edited.subject, '高数');
     assert.match(edited.content, /10 道练习/);
     assert.equal(edited.duration, 1800);
+    assert.equal(edited.weekTotal, '30 分钟');
+    assert.equal(edited.auditVisible, true);
+    assert.match(edited.auditText, /原/);
+    assert.match(edited.auditText, /改/);
+    assert.match(edited.auditText, /30 分钟/);
     assert.match(edited.archiveText, /高数/);
     assert.match(edited.archiveText, /30 分钟/);
 
@@ -347,6 +379,7 @@ async function main() {
       records: document.querySelectorAll('#todayList .record').length,
       subject: document.querySelector('#todayList .record-subject').textContent,
       todayTotal: document.querySelector('#todayTotal').textContent,
+      weekTotal: document.querySelector('#weekTotal').textContent,
       width: window.innerWidth,
       scrollWidth: document.documentElement.scrollWidth
     }))()`);
@@ -355,8 +388,36 @@ async function main() {
     assert.equal(reloaded.records, 1);
     assert.equal(reloaded.subject, '高数');
     assert.notEqual(reloaded.todayTotal, '0 分钟');
+    assert.equal(reloaded.weekTotal, '30 分钟');
     assert.equal(reloaded.scrollWidth, 390);
     await client.screenshot('e2e-reload.png');
+
+    await client.evaluate(`(() => {
+      const line = document.querySelector('#todayLine');
+      line.dispatchEvent(new PointerEvent('pointerdown', {
+        bubbles: true, button: 0, pointerId: 1, clientX: 120, clientY: 130
+      }));
+    })()`);
+    await sleep(650);
+    const subjectCard = await client.evaluate(`(() => ({
+      visible: !document.querySelector('#subjectLayer').hidden,
+      rows: document.querySelectorAll('#subjectList .subject-row').length,
+      text: document.querySelector('#subjectList').textContent,
+      total: document.querySelector('#subjectCardTotal').textContent
+    }))()`);
+    console.log('学科分布：', JSON.stringify(subjectCard));
+    assert.equal(subjectCard.visible, true);
+    assert.equal(subjectCard.rows, 1);
+    assert.match(subjectCard.text, /高数/);
+    assert.match(subjectCard.text, /30 分钟/);
+    assert.match(subjectCard.total, /30 分钟/);
+    await client.screenshot('e2e-subjects.png');
+    await client.evaluate(`document.querySelector('.subject-scrim').click()`);
+    await sleep(250);
+    assert.equal(
+      await client.evaluate(`document.querySelector('#subjectLayer').hidden`),
+      true
+    );
 
     await client.send('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-color-scheme', value: 'light' }]
@@ -578,7 +639,7 @@ async function main() {
     assert.equal(afterAllDelete.todayTotal, '0 分钟');
     await client.screenshot('e2e-deleted.png');
 
-    await client.evaluate(`document.querySelector('#openArchive').click()`);
+    await client.evaluate(`document.querySelector('#openTotal').click()`);
     await sleep(300);
     const trashBeforeRestore = await client.evaluate(`(() => ({
       visible: !document.querySelector('#trashSection').hidden,
@@ -652,7 +713,7 @@ async function main() {
         id: 'test-long-running',
         subject: '英语',
         content: '',
-        start: Date.now() - 2 * 60 * 60 * 1000
+        start: Date.now() - 4 * 60 * 60 * 1000
       };
       localStorage.setItem('study-timer.v1', JSON.stringify(state));
     })()`);
@@ -686,7 +747,7 @@ async function main() {
     await client.screenshot('e2e-correct.png');
 
     const corrected = await client.evaluate(`(() => {
-      const end = new Date(Date.now() - 60 * 60 * 1000);
+      const end = new Date(Date.now() - 2 * 60 * 60 * 1000);
       document.querySelector('#correctDate').value = StudyCore.dateKey(end);
       document.querySelector('#correctTime').value = StudyCore.formatTimeOfDay(end);
       document.querySelector('#correctSave').click();
@@ -706,7 +767,7 @@ async function main() {
     assert.equal(corrected.modalHidden, true);
     assert.equal(corrected.running, null);
     assert.ok(corrected.englishCount >= 1);
-    assert.ok(Math.abs(corrected.englishSeconds - 3600) <= 60);
+    assert.ok(Math.abs(corrected.englishSeconds - 7200) <= 60);
     assert.notEqual(corrected.allTime, '0 分钟');
     await client.screenshot('e2e-corrected.png');
 

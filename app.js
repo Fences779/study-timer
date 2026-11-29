@@ -7,16 +7,29 @@
   const TRASH_KEY = 'study-timer.trash.v1';
   const TRASH_TTL = 7 * 24 * 60 * 60 * 1000;
   const TRASH_MAX = 30;
+  const AUDIT_KEY = 'study-timer.audit.v1';
+  const AUDIT_MAX = 100;
   const PRESET_SUBJECTS = ['数学', '英语', '语文', '物理', '化学', '生物'];
 
   const $ = function (selector) { return document.querySelector(selector); };
 
   const dom = {
     todayDate: $('#todayDate'),
+    weekTotal: $('#weekTotal'),
+    todayLine: $('#todayLine'),
     todayTotal: $('#todayTotal'),
     allTimeTotal: $('#allTimeTotal'),
     allTimeMeta: $('#allTimeMeta'),
     openTotal: $('#openTotal'),
+    drawerTab: $('#drawerTab'),
+    drawerScrim: $('#drawerScrim'),
+    todayDrawer: $('#todayDrawer'),
+    drawerHandle: $('#drawerHandle'),
+    drawerBody: $('#drawerBody'),
+    subjectLayer: $('#subjectLayer'),
+    subjectCard: $('#subjectCard'),
+    subjectList: $('#subjectList'),
+    subjectCardTotal: $('#subjectCardTotal'),
     timerCard: $('#timerCard'),
     runningHead: $('#runningHead'),
     runningSince: $('#runningSince'),
@@ -37,9 +50,7 @@
     openManual: $('#openManual'),
     todayCount: $('#todayCount'),
     todayList: $('#todayList'),
-    todayEmpty: $('#todayEmpty'),
     archivePage: $('#archivePage'),
-    openArchive: $('#openArchive'),
     closeArchive: $('#closeArchive'),
     openManualArchive: $('#openManualArchive'),
     archiveStats: $('#archiveStats'),
@@ -47,6 +58,8 @@
     archiveEmpty: $('#archiveEmpty'),
     trashSection: $('#trashSection'),
     trashList: $('#trashList'),
+    auditSection: $('#auditSection'),
+    auditList: $('#auditList'),
     exportBackup: $('#exportBackup'),
     exportCsv: $('#exportCsv'),
     importTrigger: $('#importTrigger'),
@@ -98,6 +111,7 @@
   let loadFailed = false;
   let state = loadState();
   let trash = loadTrash();
+  let audit = loadAudit();
   let editingId = null;
   let editTimeDirty = false;
   let archiveReturnFocus = null;
@@ -156,6 +170,58 @@
     } catch (_) {
       showToast('无法保存最近删除');
     }
+  }
+
+  function loadAudit() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(AUDIT_KEY) || '[]');
+      if (!Array.isArray(raw)) return [];
+      const entries = raw.filter(function (item) {
+        return item && item.before && item.after &&
+          Number.isFinite(Number(item.before.start)) &&
+          Number.isFinite(Number(item.before.end)) &&
+          Number.isFinite(Number(item.after.start)) &&
+          Number.isFinite(Number(item.after.end));
+      });
+      return entries.slice(0, AUDIT_MAX);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveAudit() {
+    try {
+      localStorage.setItem(AUDIT_KEY, JSON.stringify(audit));
+    } catch (_) {
+      showToast('无法保存修改记录');
+    }
+  }
+
+  function auditSnapshot(session) {
+    return {
+      date: session.date,
+      start: session.start,
+      end: session.end,
+      durationSec: session.durationSec
+    };
+  }
+
+  function addAudit(session, before) {
+    if (!before ||
+        (before.start === session.start && before.end === session.end &&
+          before.date === session.date && before.durationSec === session.durationSec)) {
+      return;
+    }
+    audit.unshift({
+      id: Core.uid(),
+      at: Date.now(),
+      sessionId: session.id,
+      subject: session.subject,
+      before: before,
+      after: auditSnapshot(session)
+    });
+    audit = audit.slice(0, AUDIT_MAX);
+    saveAudit();
   }
 
   function writeDraft() {
@@ -291,11 +357,23 @@
     dom.subjectChips.replaceChildren(fragment);
   }
 
+  function updateCorrectButton(now) {
+    const running = state.running;
+    if (!running) {
+      dom.correctEndBtn.hidden = true;
+      return;
+    }
+    const longRunning = now - running.start > 3 * 60 * 60 * 1000;
+    dom.correctEndBtn.hidden = !longRunning;
+    dom.correctEndBtn.textContent = '计时超过 3 小时？修正结束时间';
+  }
+
   function updateRunningText(now) {
     if (!state.running) return;
     const elapsed = Math.max(0, (now - state.running.start) / 1000);
     const text = Core.formatClock(elapsed);
     dom.clock.textContent = text;
+    updateCorrectButton(now);
     if (document.title !== text + ' · 学习计时') {
       document.title = text + ' · 学习计时';
     }
@@ -313,9 +391,7 @@
       dom.runningSubject.textContent = running.subject;
       dom.runningContent.hidden = !running.content;
       dom.runningContent.textContent = running.content || '';
-      dom.correctEndBtn.textContent = Date.now() - running.start > 8 * 60 * 60 * 1000
-        ? '计时很久了？修正结束时间'
-        : '结束时间不对？修正';
+      updateCorrectButton(Date.now());
     } else {
       dom.clock.textContent = '00:00';
       document.title = '学习计时';
@@ -394,6 +470,9 @@
 
     const total = Core.liveTotalForDate(state.sessions, state.running, todayKey, now);
     dom.todayTotal.textContent = Core.formatDuration(total);
+    dom.weekTotal.textContent = Core.formatDuration(
+      Core.weeklySeconds(state.sessions, state.running, now)
+    );
     renderAllTime();
     dom.todayCount.textContent = todaySessions.length + ' 段';
 
@@ -402,7 +481,6 @@
       fragment.appendChild(buildRecord(session));
     });
     dom.todayList.replaceChildren(fragment);
-    dom.todayEmpty.hidden = todaySessions.length > 0;
   }
 
   function renderTrash() {
@@ -478,8 +556,62 @@
     return true;
   }
 
+  function formatAuditSide(side) {
+    return Core.dateLabel(side.date) + ' ' +
+      Core.formatTimeOfDay(side.start) + '–' +
+      Core.formatTimeOfDay(side.end) + ' · ' +
+      Core.formatDuration(side.durationSec);
+  }
+
+  function renderAudit() {
+    dom.auditSection.hidden = audit.length === 0;
+    const fragment = document.createDocumentFragment();
+
+    audit.forEach(function (entry) {
+      const item = document.createElement('div');
+      item.className = 'audit-item';
+
+      const head = document.createElement('div');
+      head.className = 'audit-head';
+      const subject = document.createElement('span');
+      subject.className = 'audit-subject';
+      subject.textContent = entry.subject;
+      const when = document.createElement('span');
+      when.className = 'audit-when';
+      when.textContent = '修改于 ' + Core.dateLabel(Core.dateKey(entry.at)) + ' ' +
+        Core.formatTimeOfDay(entry.at);
+      head.append(subject, when);
+
+      const oldRow = document.createElement('div');
+      oldRow.className = 'audit-row';
+      const oldTag = document.createElement('span');
+      oldTag.className = 'audit-tag';
+      oldTag.textContent = '原';
+      const oldValue = document.createElement('span');
+      oldValue.className = 'audit-value';
+      oldValue.textContent = formatAuditSide(entry.before);
+      oldRow.append(oldTag, oldValue);
+
+      const newRow = document.createElement('div');
+      newRow.className = 'audit-row';
+      const newTag = document.createElement('span');
+      newTag.className = 'audit-tag is-new';
+      newTag.textContent = '改';
+      const newValue = document.createElement('span');
+      newValue.className = 'audit-value';
+      newValue.textContent = formatAuditSide(entry.after);
+      newRow.append(newTag, newValue);
+
+      item.append(head, oldRow, newRow);
+      fragment.appendChild(item);
+    });
+
+    dom.auditList.replaceChildren(fragment);
+  }
+
   function renderArchive() {
     renderTrash();
+    renderAudit();
     const totals = Core.archiveTotals(state.sessions);
     dom.archiveStats.textContent = totals.count
       ? '累计 ' + Core.formatDuration(totals.totalSec) + ' · ' + totals.days + ' 天 · ' +
@@ -702,11 +834,14 @@
 
   function syncScrollLock() {
     const locked = !dom.archivePage.hidden || !dom.editModal.hidden ||
-      !dom.correctModal.hidden || !dom.manualModal.hidden || !dom.installModal.hidden;
+      !dom.correctModal.hidden || !dom.manualModal.hidden || !dom.installModal.hidden ||
+      dom.todayDrawer.classList.contains('is-open') || !dom.subjectLayer.hidden;
     document.body.classList.toggle('has-overlay', locked);
   }
 
   function openArchive() {
+    if (isDrawerOpen()) closeDrawer();
+    if (!dom.subjectLayer.hidden) closeSubjectCard();
     archiveReturnFocus = document.activeElement;
     dom.archivePage.hidden = false;
     dom.archivePage.scrollTop = 0;
@@ -721,6 +856,189 @@
     syncScrollLock();
     if (archiveReturnFocus && archiveReturnFocus.isConnected) {
       archiveReturnFocus.focus({ preventScroll: true });
+    }
+  }
+
+  function isDrawerOpen() {
+    return dom.todayDrawer.classList.contains('is-open');
+  }
+
+  function openDrawer() {
+    if (isDrawerOpen()) return;
+    if (!dom.subjectLayer.hidden) closeSubjectCard();
+    dom.todayDrawer.classList.add('is-open');
+    dom.drawerScrim.classList.add('is-visible');
+    dom.todayDrawer.setAttribute('aria-hidden', 'false');
+    dom.drawerTab.setAttribute('aria-expanded', 'true');
+    dom.drawerBody.scrollTop = 0;
+    renderToday(Date.now());
+    syncScrollLock();
+    dom.todayDrawer.focus({ preventScroll: true });
+  }
+
+  function closeDrawer() {
+    if (!isDrawerOpen()) return;
+    dom.todayDrawer.classList.remove('is-open');
+    dom.drawerScrim.classList.remove('is-visible');
+    dom.todayDrawer.setAttribute('aria-hidden', 'true');
+    dom.drawerTab.setAttribute('aria-expanded', 'false');
+    syncScrollLock();
+    dom.drawerTab.focus({ preventScroll: true });
+  }
+
+  function todaySubjectTotals(now) {
+    const todayKey = Core.dateKey(now);
+    const totals = new Map();
+
+    state.sessions.forEach(function (session) {
+      if (session.date !== todayKey) return;
+      totals.set(session.subject, (totals.get(session.subject) || 0) + session.durationSec);
+    });
+
+    if (state.running) {
+      const seconds = Core.runningSecondsToday(state.running, now);
+      if (seconds > 0) {
+        totals.set(state.running.subject,
+          (totals.get(state.running.subject) || 0) + seconds);
+      }
+    }
+
+    return Array.from(totals.entries())
+      .filter(function (entry) { return entry[1] > 0; })
+      .sort(function (a, b) { return b[1] - a[1]; });
+  }
+
+  function openSubjectCard() {
+    const rows = todaySubjectTotals(Date.now());
+    if (!rows.length) return;
+
+    const total = rows.reduce(function (sum, entry) { return sum + entry[1]; }, 0);
+    const max = rows[0][1];
+    const fragment = document.createDocumentFragment();
+
+    rows.forEach(function (entry) {
+      const row = document.createElement('div');
+      row.className = 'subject-row';
+
+      const name = document.createElement('span');
+      name.className = 'subject-name';
+      name.textContent = entry[0];
+
+      const duration = document.createElement('span');
+      duration.className = 'subject-duration';
+      duration.textContent = Core.formatDuration(entry[1]);
+
+      const track = document.createElement('div');
+      track.className = 'subject-bar-track';
+      const bar = document.createElement('div');
+      bar.className = 'subject-bar';
+      bar.style.setProperty('--subject-width', Math.max(4, (entry[1] / max) * 100) + '%');
+      track.appendChild(bar);
+
+      row.append(name, duration, track);
+      fragment.appendChild(row);
+    });
+
+    dom.subjectList.replaceChildren(fragment);
+    dom.subjectCardTotal.textContent = '共 ' + Core.formatDuration(total);
+    dom.subjectLayer.hidden = false;
+    dom.todayLine.classList.add('is-active');
+
+    const rect = dom.todayLine.getBoundingClientRect();
+    const cardMax = Math.min(window.innerHeight * 0.6, 480);
+    const top = Math.max(76, Math.min(rect.bottom + 10,
+      window.innerHeight - cardMax - 16));
+    dom.subjectLayer.style.setProperty('--subject-top', top + 'px');
+
+    syncScrollLock();
+    dom.subjectCard.focus({ preventScroll: true });
+  }
+
+  function closeSubjectCard() {
+    if (dom.subjectLayer.hidden) return;
+    dom.subjectLayer.hidden = true;
+    dom.todayLine.classList.remove('is-active');
+    syncScrollLock();
+    dom.todayLine.focus({ preventScroll: true });
+  }
+
+  function anyOverlayOpen() {
+    return !dom.archivePage.hidden || !dom.editModal.hidden ||
+      !dom.correctModal.hidden || !dom.manualModal.hidden ||
+      !dom.installModal.hidden || isDrawerOpen() || !dom.subjectLayer.hidden;
+  }
+
+  function isFormControl(target) {
+    return Boolean(target && target.closest &&
+      target.closest('input, textarea, button, a, summary, label'));
+  }
+
+  let todayPressTimer = null;
+  let todayPressX = 0;
+  let todayPressY = 0;
+
+  function cancelTodayPress() {
+    if (todayPressTimer) window.clearTimeout(todayPressTimer);
+    todayPressTimer = null;
+  }
+
+  function handleTodayPressStart(event) {
+    if (event.button != null && event.button !== 0) return;
+    todayPressX = event.clientX;
+    todayPressY = event.clientY;
+    cancelTodayPress();
+    todayPressTimer = window.setTimeout(function () {
+      todayPressTimer = null;
+      openSubjectCard();
+    }, 520);
+  }
+
+  function handleTodayPressMove(event) {
+    if (!todayPressTimer) return;
+    if (Math.abs(event.clientX - todayPressX) > 10 ||
+        Math.abs(event.clientY - todayPressY) > 10) {
+      cancelTodayPress();
+    }
+  }
+
+  function handleTodayKeydown(event) {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    openSubjectCard();
+  }
+
+  let swipeStartX = 0;
+  let swipeStartY = 0;
+  let swipeTarget = null;
+  let swipeTracking = false;
+
+  function handleSwipeStart(event) {
+    if (event.touches.length !== 1) {
+      swipeTracking = false;
+      return;
+    }
+    swipeStartX = event.touches[0].clientX;
+    swipeStartY = event.touches[0].clientY;
+    swipeTarget = event.target;
+    swipeTracking = true;
+  }
+
+  function handleSwipeEnd(event) {
+    if (!swipeTracking) return;
+    swipeTracking = false;
+    const touch = event.changedTouches[0];
+    if (!touch) return;
+    const dx = touch.clientX - swipeStartX;
+    const dy = touch.clientY - swipeStartY;
+
+    if (dy < -64 && Math.abs(dx) < 70 && window.scrollY <= 0 &&
+        !anyOverlayOpen() && !isFormControl(swipeTarget)) {
+      openDrawer();
+      return;
+    }
+    if (dy > 64 && isDrawerOpen() && dom.drawerBody.scrollTop <= 0 &&
+        dom.todayDrawer.contains(swipeTarget)) {
+      closeDrawer();
     }
   }
 
@@ -1012,10 +1330,15 @@
       return;
     }
 
-    if (editTimeDirty && !updateEditedTime(session)) return;
+    let timeBefore = null;
+    if (editTimeDirty) {
+      timeBefore = auditSnapshot(session);
+      if (!updateEditedTime(session)) return;
+    }
 
     session.subject = Core.cleanSubject(subject);
     session.content = Core.cleanContent(dom.editContent.value);
+    if (timeBefore) addAudit(session, timeBefore);
     state.recentSubjects = Core.addRecentSubject(state.recentSubjects, subject);
     saveState();
     renderSubjectChoices();
@@ -1187,6 +1510,27 @@
     dom.stopBtn.addEventListener('click', stopSession);
     dom.correctEndBtn.addEventListener('click', openCorrectEnd);
 
+    dom.drawerTab.addEventListener('click', openDrawer);
+    dom.drawerHandle.addEventListener('click', closeDrawer);
+    dom.drawerScrim.addEventListener('click', closeDrawer);
+
+    dom.todayLine.addEventListener('pointerdown', handleTodayPressStart);
+    dom.todayLine.addEventListener('pointermove', handleTodayPressMove);
+    dom.todayLine.addEventListener('pointerup', cancelTodayPress);
+    dom.todayLine.addEventListener('pointercancel', cancelTodayPress);
+    dom.todayLine.addEventListener('pointerleave', cancelTodayPress);
+    dom.todayLine.addEventListener('keydown', handleTodayKeydown);
+    dom.todayLine.addEventListener('contextmenu', function (event) {
+      event.preventDefault();
+    });
+
+    dom.subjectLayer.addEventListener('click', function (event) {
+      if (event.target.closest('[data-close-subjects]')) closeSubjectCard();
+    });
+
+    document.addEventListener('touchstart', handleSwipeStart, { passive: true });
+    document.addEventListener('touchend', handleSwipeEnd, { passive: true });
+
     dom.correctModal.addEventListener('click', function (event) {
       if (event.target.closest('[data-close-correct]')) closeCorrectEnd();
     });
@@ -1224,7 +1568,6 @@
       restoreFromTrash(button.dataset.restoreId);
     });
 
-    dom.openArchive.addEventListener('click', openArchive);
     dom.openTotal.addEventListener('click', openArchive);
     dom.closeArchive.addEventListener('click', closeArchive);
     dom.openManual.addEventListener('click', openManualRecord);
@@ -1300,6 +1643,10 @@
         closeManualRecord();
       } else if (!dom.editModal.hidden) {
         closeEditor();
+      } else if (!dom.subjectLayer.hidden) {
+        closeSubjectCard();
+      } else if (isDrawerOpen()) {
+        closeDrawer();
       } else if (!dom.archivePage.hidden) {
         closeArchive();
       }
@@ -1339,6 +1686,9 @@
         dom.todayTotal.textContent = Core.formatDuration(
           Core.liveTotalForDate(state.sessions, state.running, todayKey, now)
         );
+        dom.weekTotal.textContent = Core.formatDuration(
+          Core.weeklySeconds(state.sessions, state.running, now)
+        );
         if (todayKey !== lastSeenDate) {
           lastSeenDate = todayKey;
           renderAll();
@@ -1372,8 +1722,6 @@
 
     if (isStandalone()) {
       dom.installBtn.hidden = true;
-    } else if (isIOS()) {
-      dom.installBtn.textContent = '添加到主屏幕';
     }
 
     if (canShareBackup()) {

@@ -26,20 +26,20 @@
       <div class="top-title">
         <h1 class="date-title" id="todayDate"></h1>
       </div>
-      <button class="ghost-btn" id="openArchive" type="button">总记录</button>
+      <button class="ghost-btn" id="installBtn" type="button">安装</button>
     </header>
 
-    <div class="today-line" aria-live="off">
-      <span>今日累计</span>
-      <strong id="todayTotal">0 分钟</strong>
+    <div class="week-line" aria-live="off">
+      <span>本周累计</span>
+      <strong id="weekTotal">0 分钟</strong>
     </div>
 
-    <button class="total-bar" id="openTotal" type="button">
-      <span class="total-label">全部记录</span>
-      <strong id="allTimeTotal">0 分钟</strong>
-      <span class="total-meta" id="allTimeMeta">0 天 · 0 段</span>
-      <span class="total-chevron" aria-hidden="true">›</span>
-    </button>
+    <div class="today-line" id="todayLine" role="button" tabindex="0"
+         aria-label="今日累计，长按查看各学科用时">
+      <span>今日累计</span>
+      <strong id="todayTotal">0 分钟</strong>
+      <span class="today-caret" aria-hidden="true">⌄</span>
+    </div>
 
     <main>
       <section class="timer-card" id="timerCard" aria-label="计时">
@@ -78,23 +78,52 @@
         </div>
       </section>
 
-      <section class="records" aria-labelledby="todayHeading">
-        <div class="section-head">
-          <h2 id="todayHeading">今日记录</h2>
-          <div class="section-actions">
-            <span id="todayCount">0 段</span>
-            <button class="add-record-btn" id="openManual" type="button">补记</button>
-          </div>
-        </div>
-        <ul class="record-list" id="todayList"></ul>
-        <p class="empty" id="todayEmpty">今天还没有记录，开始第一段吧。</p>
-      </section>
     </main>
+  </div>
 
-    <footer class="footer">
-      <span>记录只保存在这台设备</span>
-      <button class="install-btn" id="installBtn" type="button">安装到手机</button>
-    </footer>
+  <div class="bottom-dock" aria-label="记录入口">
+    <button class="dock-total" id="openTotal" type="button">
+      <span class="dock-total-label">全部记录</span>
+      <strong id="allTimeTotal">0 分钟</strong>
+      <span class="dock-total-meta" id="allTimeMeta">0 天 · 0 段</span>
+    </button>
+    <button class="drawer-tab" id="drawerTab" type="button"
+            aria-controls="todayDrawer" aria-expanded="false">
+      <span class="drawer-tab-grip" aria-hidden="true"></span>
+      <span>今日记录</span>
+      <span class="drawer-tab-arrow" aria-hidden="true">↑</span>
+    </button>
+  </div>
+
+  <div class="drawer-scrim" id="drawerScrim" aria-hidden="true"></div>
+
+  <section class="today-drawer" id="todayDrawer" role="dialog" aria-modal="true"
+           aria-labelledby="drawerTitle" aria-hidden="true" tabindex="-1">
+    <button class="drawer-handle" id="drawerHandle" type="button"
+            aria-label="收起今日记录">
+      <span aria-hidden="true"></span>
+    </button>
+    <header class="drawer-head">
+      <h2 id="drawerTitle">今日记录</h2>
+      <span id="todayCount">0 段</span>
+      <button class="add-record-btn" id="openManual" type="button">补记</button>
+    </header>
+    <div class="drawer-body" id="drawerBody">
+      <ul class="record-list" id="todayList"></ul>
+    </div>
+  </section>
+
+  <div class="subject-layer" id="subjectLayer" hidden>
+    <div class="subject-scrim" data-close-subjects></div>
+    <div class="subject-card" id="subjectCard" role="dialog" aria-modal="true"
+         aria-labelledby="subjectTitle" tabindex="-1">
+      <div class="subject-handle" aria-hidden="true"></div>
+      <div class="subject-card-head">
+        <h3 id="subjectTitle">今日学科</h3>
+        <span id="subjectCardTotal"></span>
+      </div>
+      <div class="subject-list" id="subjectList"></div>
+    </div>
   </div>
 
   <section class="page" id="archivePage" aria-label="归档" hidden>
@@ -118,6 +147,11 @@
         <summary>最近删除</summary>
         <div class="trash-list" id="trashList"></div>
         <p class="trash-note">删除的记录保留 7 天，可点「恢复」找回。</p>
+      </details>
+
+      <details class="audit" id="auditSection" hidden>
+        <summary>时间修改记录</summary>
+        <div class="audit-list" id="auditList"></div>
       </details>
 
       <details class="backup">

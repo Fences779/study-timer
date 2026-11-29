@@ -59,6 +59,22 @@ test('跨零点的计时会按自然日拆成两条', () => {
   assert.equal(segments[1].content, '概率论');
 });
 
+test('本周累计从周一算起，并计入进行中的计时', () => {
+  const now = at(2026, 11, 29, 16, 0, 0);
+  const monday = at(2026, 11, 23, 10, 0, 0);
+  const sunday = at(2026, 11, 29, 9, 0, 0);
+  const previousSunday = at(2026, 11, 22, 10, 0, 0);
+  const sessions = [
+    { start: monday, end: monday + 10 * 60 * 1000 },
+    { start: sunday, end: sunday + 20 * 60 * 1000 },
+    { start: previousSunday, end: previousSunday + 30 * 60 * 1000 }
+  ];
+  const running = { start: now - 5 * 60 * 1000 };
+
+  assert.equal(Core.startOfWeek(now), at(2026, 11, 23, 0, 0, 0));
+  assert.equal(Core.weeklySeconds(sessions, running, now), 35 * 60);
+});
+
 test('正在进行的计时也计入今日累计，并正确跨天', () => {
   const now = at(2026, 11, 27, 15, 0, 0);
   const running = { start: now - 10 * 60 * 1000, subject: '英语' };

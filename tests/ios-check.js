@@ -150,7 +150,7 @@ async function main() {
       scrollWidth: document.documentElement.scrollWidth
     }))()`);
     console.log('iPhone Safari：', JSON.stringify(safari));
-    assert.equal(safari.installLabel, '添加到主屏幕');
+    assert.equal(safari.installLabel, '安装');
     assert.equal(safari.installVisible, true);
     assert.equal(safari.scrollWidth, 390);
 
