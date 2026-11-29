@@ -157,6 +157,8 @@ async function main() {
         todayTotalText: document.querySelector('#todayTotal').textContent,
         title: document.querySelector('h1').textContent,
         clockText: document.querySelector('#clock').textContent,
+        allTimeText: document.querySelector('#allTimeTotal').textContent,
+        allTimeMeta: document.querySelector('#allTimeMeta').textContent,
         subjectWidth: rect('#subject').width,
         chipTexts: Array.from(document.querySelectorAll('.chip')).map((node) => node.textContent),
         contentOpen: document.querySelector('#contentPanel').open,
@@ -181,6 +183,8 @@ async function main() {
     assert.match(layout.title, /^2026年/);
     assert.notEqual(layout.title, '学习计时');
     assert.equal(layout.clockText, '00:00');
+    assert.equal(layout.allTimeText, '0 分钟');
+    assert.equal(layout.allTimeMeta, '0 天 · 0 段');
     assert.ok(layout.subjectWidth < layout.card.width, '学科框应比卡片窄');
     assert.deepEqual(layout.chipTexts, ['数学', '英语', '语文', '物理', '化学', '生物']);
     assert.equal(layout.contentOpen, false);
@@ -305,12 +309,23 @@ async function main() {
       input.dispatchEvent(new Event('input', { bubbles: true }));
       const content = document.querySelector('#editContent');
       content.value = '第三章 洛必达法则，完成 10 道练习';
+
+      const start = new Date(Date.now() - 90 * 60 * 1000);
+      document.querySelector('#editTimePanel').open = true;
+      document.querySelector('#editDate').value = StudyCore.dateKey(start);
+      document.querySelector('#editStart').value = StudyCore.formatTimeOfDay(start);
+      const minutes = document.querySelector('#editMinutes');
+      minutes.value = '30';
+      minutes.dispatchEvent(new Event('input', { bubbles: true }));
+
       document.querySelector('#saveRecord').click();
       const state = JSON.parse(localStorage.getItem('study-timer.v1'));
       return {
         modalHidden: document.querySelector('#editModal').hidden,
         subject: state.sessions[0].subject,
         content: state.sessions[0].content,
+        duration: state.sessions[0].durationSec,
+        date: state.sessions[0].date,
         archiveText: document.querySelector('#archiveList').textContent
       };
     })()`);
@@ -319,7 +334,9 @@ async function main() {
     assert.equal(edited.modalHidden, true);
     assert.equal(edited.subject, '高数');
     assert.match(edited.content, /10 道练习/);
+    assert.equal(edited.duration, 1800);
     assert.match(edited.archiveText, /高数/);
+    assert.match(edited.archiveText, /30 分钟/);
 
     await client.evaluate(`document.querySelector('#closeArchive').click()`);
     await sleep(150);
@@ -628,6 +645,70 @@ async function main() {
     assert.equal(noContentRecord.hasContent, false);
     assert.equal(noContentRecord.placeholderVisible, false);
     await client.screenshot('e2e-no-content.png');
+
+    await client.evaluate(`(() => {
+      const state = JSON.parse(localStorage.getItem('study-timer.v1'));
+      state.running = {
+        id: 'test-long-running',
+        subject: '英语',
+        content: '',
+        start: Date.now() - 2 * 60 * 60 * 1000
+      };
+      localStorage.setItem('study-timer.v1', JSON.stringify(state));
+    })()`);
+    await client.send('Page.reload', { ignoreCache: false });
+    await waitForApp();
+    await sleep(400);
+
+    const longRunning = await client.evaluate(`(() => ({
+      running: document.body.classList.contains('is-running'),
+      clock: document.querySelector('#clock').textContent,
+      correctVisible: !document.querySelector('#correctEndBtn').hidden
+    }))()`);
+    console.log('长时间计时：', JSON.stringify(longRunning));
+    assert.equal(longRunning.running, true);
+    assert.match(longRunning.clock, /^\d+:\d{2}:\d{2}$/);
+    assert.equal(longRunning.correctVisible, true);
+
+    await client.evaluate(`document.querySelector('#correctEndBtn').click()`);
+    await sleep(250);
+    const correctOpened = await client.evaluate(`(() => ({
+      open: !document.querySelector('#correctModal').hidden,
+      meta: document.querySelector('#correctMeta').textContent,
+      date: document.querySelector('#correctDate').value,
+      time: document.querySelector('#correctTime').value
+    }))()`);
+    console.log('修正结束：', JSON.stringify(correctOpened));
+    assert.equal(correctOpened.open, true);
+    assert.match(correctOpened.meta, /开始于/);
+    assert.match(correctOpened.date, /^\d{4}-\d{2}-\d{2}$/);
+    assert.match(correctOpened.time, /^\d{2}:\d{2}$/);
+    await client.screenshot('e2e-correct.png');
+
+    const corrected = await client.evaluate(`(() => {
+      const end = new Date(Date.now() - 60 * 60 * 1000);
+      document.querySelector('#correctDate').value = StudyCore.dateKey(end);
+      document.querySelector('#correctTime').value = StudyCore.formatTimeOfDay(end);
+      document.querySelector('#correctSave').click();
+      const state = JSON.parse(localStorage.getItem('study-timer.v1'));
+      const english = state.sessions.filter((item) => item.subject === '英语');
+      return {
+        modalHidden: document.querySelector('#correctModal').hidden,
+        running: state.running,
+        englishCount: english.length,
+        englishSeconds: english.reduce((sum, item) => sum + item.durationSec, 0),
+        allTime: document.querySelector('#allTimeTotal').textContent
+      };
+    })()`);
+    await sleep(350);
+
+    console.log('修正结果：', JSON.stringify(corrected));
+    assert.equal(corrected.modalHidden, true);
+    assert.equal(corrected.running, null);
+    assert.ok(corrected.englishCount >= 1);
+    assert.ok(Math.abs(corrected.englishSeconds - 3600) <= 60);
+    assert.notEqual(corrected.allTime, '0 分钟');
+    await client.screenshot('e2e-corrected.png');
 
     console.log('\n浏览器检查全部通过，截图已保存到 shots/。');
   } finally {

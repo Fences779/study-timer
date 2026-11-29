@@ -26,13 +26,20 @@
       <div class="top-title">
         <h1 class="date-title" id="todayDate"></h1>
       </div>
-      <button class="ghost-btn" id="openArchive" type="button">归档</button>
+      <button class="ghost-btn" id="openArchive" type="button">总记录</button>
     </header>
 
     <div class="today-line" aria-live="off">
       <span>今日累计</span>
       <strong id="todayTotal">0 分钟</strong>
     </div>
+
+    <button class="total-bar" id="openTotal" type="button">
+      <span class="total-label">全部记录</span>
+      <strong id="allTimeTotal">0 分钟</strong>
+      <span class="total-meta" id="allTimeMeta">0 天 · 0 段</span>
+      <span class="total-chevron" aria-hidden="true">›</span>
+    </button>
 
     <main>
       <section class="timer-card" id="timerCard" aria-label="计时">
@@ -65,8 +72,9 @@
 
         <div class="running-info" id="runningInfo" hidden>
           <p class="running-subject" id="runningSubject"></p>
-          <p class="running-content" id="runningContent"></p>
+          <p class="running-content" id="runningContent" hidden></p>
           <button class="stop" id="stopBtn" type="button">结束并记录</button>
+          <button class="correct-link" id="correctEndBtn" type="button">结束时间不对？修正</button>
         </div>
       </section>
 
@@ -98,7 +106,7 @@
             <path d="M15 18l-6-6 6-6"></path>
           </svg>
         </button>
-        <h2>归档</h2>
+        <h2>总记录</h2>
         <button class="page-head-action" id="openManualArchive" type="button">补记</button>
       </header>
 
@@ -132,6 +140,26 @@
       <h3 id="editTitle">编辑记录</h3>
       <p class="edit-meta" id="editMeta"></p>
 
+      <details class="edit-time" id="editTimePanel">
+        <summary>修改日期和时间</summary>
+        <div class="field-row">
+          <div class="field">
+            <label for="editDate">日期</label>
+            <input id="editDate" type="date">
+          </div>
+          <div class="field">
+            <label for="editStart">开始</label>
+            <input id="editStart" type="time">
+          </div>
+        </div>
+        <div class="field">
+          <label for="editMinutes">时长（分钟）</label>
+          <input id="editMinutes" type="number" min="1" max="1440" step="1"
+                 inputmode="numeric">
+        </div>
+        <p class="field-error" id="editTimeError" hidden></p>
+      </details>
+
       <div class="field">
         <label for="editSubject">学科</label>
         <input id="editSubject" type="text" maxlength="24">
@@ -144,6 +172,34 @@
       <div class="sheet-actions">
         <button class="danger-ghost" id="deleteRecord" type="button">删除</button>
         <button class="primary" id="saveRecord" type="button">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="correctModal" hidden>
+    <div class="modal-backdrop" data-close-correct></div>
+    <div class="sheet" role="dialog" aria-modal="true"
+         aria-labelledby="correctTitle" tabindex="-1">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h3 id="correctTitle">修正结束时间</h3>
+      <p class="edit-meta" id="correctMeta"></p>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="correctDate">结束日期</label>
+          <input id="correctDate" type="date">
+        </div>
+        <div class="field">
+          <label for="correctTime">结束时间</label>
+          <input id="correctTime" type="time">
+        </div>
+      </div>
+
+      <p class="field-error" id="correctError" hidden></p>
+
+      <div class="sheet-actions">
+        <button class="secondary-btn" id="correctCancel" type="button">取消</button>
+        <button class="primary" id="correctSave" type="button">结束并保存</button>
       </div>
     </div>
   </div>

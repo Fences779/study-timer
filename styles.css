@@ -154,6 +154,49 @@ body.has-overlay {
   text-align: right;
 }
 
+.total-bar {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 2px 2px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+}
+
+.total-bar:hover .total-chevron {
+  color: var(--ink);
+}
+
+.total-label {
+  flex: none;
+}
+
+.total-bar strong {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.total-meta {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.total-chevron {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1;
+}
+
 main {
   padding-top: 20px;
 }
@@ -359,6 +402,24 @@ textarea:focus {
   margin-top: 24px;
   background: var(--ink);
   color: var(--surface);
+}
+
+.correct-link {
+  display: block;
+  margin: 12px auto 0;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.correct-link:hover {
+  color: var(--ink);
 }
 
 .content-panel {
@@ -1008,6 +1069,55 @@ textarea:focus {
 }
 
 .sheet .primary {
+  margin-top: 0;
+}
+
+.edit-time {
+  margin: 2px 0 16px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.edit-time summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 2px;
+  list-style: none;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.edit-time summary::-webkit-details-marker {
+  display: none;
+}
+
+.edit-time summary::after {
+  content: "+";
+  font-family: var(--font-mono);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.edit-time[open] {
+  padding-bottom: 12px;
+}
+
+.edit-time[open] summary::after {
+  content: "–";
+}
+
+.edit-time .field-row {
+  margin-top: 2px;
+}
+
+.edit-time .field {
+  margin-top: 12px;
+}
+
+.edit-time .field-row .field {
   margin-top: 0;
 }
 

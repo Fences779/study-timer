@@ -14,6 +14,9 @@
   const dom = {
     todayDate: $('#todayDate'),
     todayTotal: $('#todayTotal'),
+    allTimeTotal: $('#allTimeTotal'),
+    allTimeMeta: $('#allTimeMeta'),
+    openTotal: $('#openTotal'),
     timerCard: $('#timerCard'),
     runningHead: $('#runningHead'),
     runningSince: $('#runningSince'),
@@ -30,6 +33,7 @@
     runningSubject: $('#runningSubject'),
     runningContent: $('#runningContent'),
     stopBtn: $('#stopBtn'),
+    correctEndBtn: $('#correctEndBtn'),
     openManual: $('#openManual'),
     todayCount: $('#todayCount'),
     todayList: $('#todayList'),
@@ -50,11 +54,24 @@
     editModal: $('#editModal'),
     editSheet: $('#editModal .sheet'),
     editMeta: $('#editMeta'),
+    editTimePanel: $('#editTimePanel'),
+    editDate: $('#editDate'),
+    editStart: $('#editStart'),
+    editMinutes: $('#editMinutes'),
+    editTimeError: $('#editTimeError'),
     editSubject: $('#editSubject'),
     editContent: $('#editContent'),
     editSubjectField: $('#editSubject').closest('.field'),
     saveRecord: $('#saveRecord'),
     deleteRecord: $('#deleteRecord'),
+    correctModal: $('#correctModal'),
+    correctSheet: $('#correctModal .sheet'),
+    correctMeta: $('#correctMeta'),
+    correctDate: $('#correctDate'),
+    correctTime: $('#correctTime'),
+    correctError: $('#correctError'),
+    correctCancel: $('#correctCancel'),
+    correctSave: $('#correctSave'),
     manualModal: $('#manualModal'),
     manualSheet: $('#manualModal .sheet'),
     manualForm: $('#manualForm'),
@@ -82,8 +99,10 @@
   let state = loadState();
   let trash = loadTrash();
   let editingId = null;
+  let editTimeDirty = false;
   let archiveReturnFocus = null;
   let editorReturnFocus = null;
+  let correctReturnFocus = null;
   let manualReturnFocus = null;
   let installReturnFocus = null;
   let lastSeenDate = Core.dateKey(Date.now());
@@ -294,6 +313,9 @@
       dom.runningSubject.textContent = running.subject;
       dom.runningContent.hidden = !running.content;
       dom.runningContent.textContent = running.content || '';
+      dom.correctEndBtn.textContent = Date.now() - running.start > 8 * 60 * 60 * 1000
+        ? '计时很久了？修正结束时间'
+        : '结束时间不对？修正';
     } else {
       dom.clock.textContent = '00:00';
       document.title = '学习计时';
@@ -358,6 +380,12 @@
     return li;
   }
 
+  function renderAllTime() {
+    const totals = Core.archiveTotals(state.sessions);
+    dom.allTimeTotal.textContent = Core.formatDuration(totals.totalSec);
+    dom.allTimeMeta.textContent = totals.days + ' 天 · ' + totals.count + ' 段';
+  }
+
   function renderToday(now) {
     const todayKey = Core.dateKey(now);
     const todaySessions = state.sessions
@@ -366,6 +394,7 @@
 
     const total = Core.liveTotalForDate(state.sessions, state.running, todayKey, now);
     dom.todayTotal.textContent = Core.formatDuration(total);
+    renderAllTime();
     dom.todayCount.textContent = todaySessions.length + ' 段';
 
     const fragment = document.createDocumentFragment();
@@ -555,11 +584,11 @@
     renderAll();
   }
 
-  function stopSession() {
+  function stopSession(endOverride) {
     const running = state.running;
     if (!running) return;
 
-    const end = Date.now();
+    const end = Number.isFinite(endOverride) ? endOverride : Date.now();
     const elapsed = end - running.start;
 
     if (elapsed < 1000) {
@@ -597,9 +626,83 @@
     showToast('已记录 · ' + Core.formatDuration(totalSec));
   }
 
+  function openCorrectEnd() {
+    const running = state.running;
+    if (!running) return;
+
+    correctReturnFocus = document.activeElement;
+    const now = new Date();
+    dom.correctDate.value = Core.dateKey(now);
+    dom.correctTime.value = Core.formatTimeOfDay(now);
+    dom.correctError.hidden = true;
+    dom.correctMeta.textContent = '开始于 ' +
+      Core.dateLabel(Core.dateKey(running.start)) + ' ' +
+      Core.formatTimeOfDay(running.start) + ' · 已计时 ' +
+      Core.formatDuration((Date.now() - running.start) / 1000);
+
+    dom.correctModal.hidden = false;
+    syncScrollLock();
+    dom.correctSheet.focus({ preventScroll: true });
+  }
+
+  function closeCorrectEnd() {
+    dom.correctModal.hidden = true;
+    syncScrollLock();
+    if (correctReturnFocus && correctReturnFocus.isConnected) {
+      correctReturnFocus.focus({ preventScroll: true });
+    }
+  }
+
+  function setCorrectError(message) {
+    dom.correctError.textContent = message;
+    dom.correctError.hidden = false;
+  }
+
+  function saveCorrectEnd() {
+    const running = state.running;
+    if (!running) {
+      closeCorrectEnd();
+      return;
+    }
+
+    const dateValue = dom.correctDate.value;
+    const timeValue = dom.correctTime.value;
+    if (!Core.isDateKey(dateValue) || !timeValue) {
+      setCorrectError('请选择结束日期和时间');
+      return;
+    }
+
+    const dateParts = dateValue.split('-').map(Number);
+    const timeParts = timeValue.split(':').map(Number);
+    if (timeParts.length < 2 || !Number.isFinite(timeParts[0]) ||
+        !Number.isFinite(timeParts[1]) || timeParts[0] < 0 || timeParts[0] > 23 ||
+        timeParts[1] < 0 || timeParts[1] > 59) {
+      setCorrectError('结束时间不正确');
+      return;
+    }
+
+    const end = new Date(dateParts[0], dateParts[1] - 1, dateParts[2],
+      timeParts[0], timeParts[1], 0, 0).getTime();
+    if (Core.dateKey(end) !== dateValue) {
+      setCorrectError('结束日期不正确');
+      return;
+    }
+    if (end <= running.start) {
+      setCorrectError('结束时间要晚于开始时间');
+      return;
+    }
+    if (end > Date.now() + 60 * 1000) {
+      setCorrectError('结束时间不能晚于现在');
+      return;
+    }
+
+    closeCorrectEnd();
+    stopSession(end);
+  }
+
   function syncScrollLock() {
     const locked = !dom.archivePage.hidden || !dom.editModal.hidden ||
-      !dom.manualModal.hidden || !dom.installModal.hidden;
+      !dom.correctModal.hidden || !dom.manualModal.hidden || !dom.installModal.hidden;
     document.body.classList.toggle('has-overlay', locked);
   }
 
@@ -627,8 +730,14 @@
 
     editorReturnFocus = document.activeElement;
     editingId = id;
+    editTimeDirty = false;
     dom.editSubject.value = session.subject;
     dom.editContent.value = session.content;
+    dom.editDate.value = session.date;
+    dom.editStart.value = Core.formatTimeOfDay(session.start);
+    dom.editMinutes.value = String(Math.max(1, Math.round(session.durationSec / 60)));
+    dom.editTimeError.hidden = true;
+    dom.editTimePanel.open = false;
     dom.editMeta.textContent = Core.dateLabel(session.date) + ' · ' +
       Core.weekdayName(session.date) + ' · ' + Core.formatTimeOfDay(session.start) + '–' +
       Core.formatTimeOfDay(session.end) + ' · ' + Core.formatDuration(session.durationSec);
@@ -641,6 +750,9 @@
   function closeEditor() {
     dom.editModal.hidden = true;
     dom.editSubjectField.classList.remove('is-invalid');
+    dom.editTimeError.hidden = true;
+    dom.editTimePanel.open = false;
+    editTimeDirty = false;
     editingId = null;
     syncScrollLock();
     if (editorReturnFocus && editorReturnFocus.isConnected) {
@@ -648,6 +760,64 @@
     } else if (!dom.archivePage.hidden) {
       dom.closeArchive.focus({ preventScroll: true });
     }
+  }
+
+  function setEditTimeError(message) {
+    dom.editTimeError.textContent = message;
+    dom.editTimeError.hidden = false;
+    dom.editTimePanel.open = true;
+  }
+
+  function updateEditedTime(session) {
+    const dateValue = dom.editDate.value;
+    const startValue = dom.editStart.value;
+    if (!Core.isDateKey(dateValue) || !startValue) {
+      setEditTimeError('请选择日期和开始时间');
+      return false;
+    }
+
+    const timeParts = startValue.split(':').map(Number);
+    if (timeParts.length < 2 || !Number.isFinite(timeParts[0]) ||
+        !Number.isFinite(timeParts[1]) || timeParts[0] < 0 || timeParts[0] > 23 ||
+        timeParts[1] < 0 || timeParts[1] > 59) {
+      setEditTimeError('开始时间不正确');
+      return false;
+    }
+
+    const dateParts = dateValue.split('-').map(Number);
+    const start = new Date(dateParts[0], dateParts[1] - 1, dateParts[2],
+      timeParts[0], timeParts[1], 0, 0).getTime();
+    if (Core.dateKey(start) !== dateValue) {
+      setEditTimeError('日期不正确');
+      return false;
+    }
+
+    const minutes = Math.round(Number(dom.editMinutes.value));
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 1440) {
+      setEditTimeError('时长请填 1–1440 分钟');
+      dom.editMinutes.focus();
+      return false;
+    }
+
+    const end = start + minutes * 60 * 1000;
+    if (start > Date.now() + 60 * 1000) {
+      setEditTimeError('开始时间不能晚于现在');
+      return false;
+    }
+    if (end > Date.now() + 60 * 1000) {
+      setEditTimeError('结束时间不能晚于现在');
+      return false;
+    }
+    if (end > Core.nextDayStart(start)) {
+      setEditTimeError('一条记录不能跨天，跨天请分段补记');
+      return false;
+    }
+
+    session.start = start;
+    session.end = end;
+    session.date = dateValue;
+    session.durationSec = Math.max(1, Math.round((end - start) / 1000));
+    return true;
   }
 
   function openInstallGuide() {
@@ -842,6 +1012,8 @@
       return;
     }
 
+    if (editTimeDirty && !updateEditedTime(session)) return;
+
     session.subject = Core.cleanSubject(subject);
     session.content = Core.cleanContent(dom.editContent.value);
     state.recentSubjects = Core.addRecentSubject(state.recentSubjects, subject);
@@ -1013,6 +1185,21 @@
     });
 
     dom.stopBtn.addEventListener('click', stopSession);
+    dom.correctEndBtn.addEventListener('click', openCorrectEnd);
+
+    dom.correctModal.addEventListener('click', function (event) {
+      if (event.target.closest('[data-close-correct]')) closeCorrectEnd();
+    });
+    dom.correctCancel.addEventListener('click', closeCorrectEnd);
+    dom.correctSave.addEventListener('click', saveCorrectEnd);
+    [dom.correctDate, dom.correctTime].forEach(function (field) {
+      field.addEventListener('input', function () {
+        dom.correctError.hidden = true;
+      });
+      field.addEventListener('change', function () {
+        dom.correctError.hidden = true;
+      });
+    });
 
     dom.subject.addEventListener('input', function () {
       clearSubjectInvalid();
@@ -1038,6 +1225,7 @@
     });
 
     dom.openArchive.addEventListener('click', openArchive);
+    dom.openTotal.addEventListener('click', openArchive);
     dom.closeArchive.addEventListener('click', closeArchive);
     dom.openManual.addEventListener('click', openManualRecord);
     dom.openManualArchive.addEventListener('click', openManualRecord);
@@ -1073,6 +1261,17 @@
       dom.editSubjectField.classList.remove('is-invalid');
     });
 
+    [dom.editDate, dom.editStart, dom.editMinutes].forEach(function (field) {
+      field.addEventListener('input', function () {
+        editTimeDirty = true;
+        dom.editTimeError.hidden = true;
+      });
+      field.addEventListener('change', function () {
+        editTimeDirty = true;
+        dom.editTimeError.hidden = true;
+      });
+    });
+
     dom.saveRecord.addEventListener('click', saveEditedRecord);
     dom.deleteRecord.addEventListener('click', deleteEditedRecord);
 
@@ -1095,6 +1294,8 @@
       if (event.key !== 'Escape') return;
       if (!dom.installModal.hidden) {
         closeInstallGuide();
+      } else if (!dom.correctModal.hidden) {
+        closeCorrectEnd();
       } else if (!dom.manualModal.hidden) {
         closeManualRecord();
       } else if (!dom.editModal.hidden) {
