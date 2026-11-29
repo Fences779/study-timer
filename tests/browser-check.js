@@ -152,7 +152,7 @@ async function main() {
         app: rect('.app'),
         card: rect('.timer-card'),
         clock: rect('.clock'),
-        todayLine: rect('#todayLine'),
+        todayButton: rect('#todayButton'),
         dockTotal: rect('#openTotal'),
         drawerTab: rect('#drawerTab'),
         todayTotal: rect('#todayTotal'),
@@ -163,7 +163,8 @@ async function main() {
         allTimeText: document.querySelector('#allTimeTotal').textContent,
         allTimeMeta: document.querySelector('#allTimeMeta').textContent,
         drawerOpen: document.querySelector('#todayDrawer').classList.contains('is-open'),
-        subjectWidth: rect('#subject').width,
+        customSubjectHidden: document.querySelector('#customSubjectWrap').hidden,
+        selectedChips: document.querySelectorAll('.chip.is-selected').length,
         chipTexts: Array.from(document.querySelectorAll('.chip')).map((node) => node.textContent),
         contentOpen: document.querySelector('#contentPanel').open,
         contentPlaceholder: document.querySelector('#content').placeholder,
@@ -192,7 +193,8 @@ async function main() {
     assert.equal(layout.allTimeText, '0 分钟');
     assert.equal(layout.allTimeMeta, '0 天 · 0 段');
     assert.equal(layout.drawerOpen, false);
-    assert.ok(layout.subjectWidth < layout.card.width, '学科框应比卡片窄');
+    assert.equal(layout.customSubjectHidden, true);
+    assert.equal(layout.selectedChips, 0);
     assert.deepEqual(layout.chipTexts, ['数学', '英语', '语文', '物理', '化学', '生物']);
     assert.equal(layout.contentOpen, false);
     assert.equal(layout.contentPlaceholder, '');
@@ -209,12 +211,31 @@ async function main() {
 
     await client.screenshot('e2e-home.png');
 
+    const picker = await client.evaluate(`(() => {
+      document.querySelector('#customSubjectBtn').click();
+      const opened = !document.querySelector('#customSubjectWrap').hidden;
+      const math = Array.from(document.querySelectorAll('#subjectChips .chip')).find(
+        (chip) => chip.dataset.subject === '数学'
+      );
+      math.click();
+      return {
+        opened,
+        closedAfterPreset: document.querySelector('#customSubjectWrap').hidden,
+        selected: document.querySelectorAll('.chip.is-selected').length
+      };
+    })()`);
+    console.log('学科选择：', JSON.stringify(picker));
+    assert.equal(picker.opened, true);
+    assert.equal(picker.closedAfterPreset, true);
+    assert.equal(picker.selected, 1);
+
     const started = await client.evaluate(`(() => {
       document.querySelector('.content-panel summary').click();
       const panelOpened = document.querySelector('#contentPanel').open;
-      const subject = document.querySelector('#subject');
-      subject.value = '数学';
-      subject.dispatchEvent(new Event('input', { bubbles: true }));
+      const subjectChip = Array.from(document.querySelectorAll('#subjectChips .chip')).find(
+        (chip) => chip.dataset.subject === '数学'
+      );
+      subjectChip.click();
       const content = document.querySelector('#content');
       content.value = '高数 3.2 洛必达法则 + 10 道题';
       content.dispatchEvent(new Event('input', { bubbles: true }));
@@ -286,8 +307,18 @@ async function main() {
     assert.equal(stopped.contentOpen, false);
     await client.screenshot('e2e-recorded.png');
 
-    await client.evaluate(`document.querySelector('#drawerTab').click()`);
-    await sleep(420);
+    await client.evaluate(`(() => {
+      const target = document.querySelector('.app');
+      const start = new Touch({ identifier: 1, target, clientX: 195, clientY: 700 });
+      const end = new Touch({ identifier: 1, target, clientX: 195, clientY: 500 });
+      target.dispatchEvent(new TouchEvent('touchstart', {
+        bubbles: true, cancelable: true, touches: [start], targetTouches: [start], changedTouches: [start]
+      }));
+      target.dispatchEvent(new TouchEvent('touchend', {
+        bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [end]
+      }));
+    })()`);
+    await sleep(480);
     const drawer = await client.evaluate(`(() => ({
       open: document.querySelector('#todayDrawer').classList.contains('is-open'),
       records: document.querySelectorAll('#todayList .record').length,
@@ -393,24 +424,28 @@ async function main() {
     await client.screenshot('e2e-reload.png');
 
     await client.evaluate(`(() => {
-      const line = document.querySelector('#todayLine');
-      line.dispatchEvent(new PointerEvent('pointerdown', {
+      const button = document.querySelector('#todayButton');
+      button.dispatchEvent(new PointerEvent('pointerdown', {
         bubbles: true, button: 0, pointerId: 1, clientX: 120, clientY: 130
       }));
     })()`);
     await sleep(650);
     const subjectCard = await client.evaluate(`(() => ({
       visible: !document.querySelector('#subjectLayer').hidden,
-      rows: document.querySelectorAll('#subjectList .subject-row').length,
+      rows: document.querySelectorAll('#subjectList .subject-legend-row').length,
+      segments: document.querySelectorAll('#subjectRingSegments circle').length,
       text: document.querySelector('#subjectList').textContent,
-      total: document.querySelector('#subjectCardTotal').textContent
+      ringTotal: document.querySelector('#subjectRingTotal').textContent,
+      countLabel: document.querySelector('#subjectCardTotal').textContent
     }))()`);
     console.log('学科分布：', JSON.stringify(subjectCard));
     assert.equal(subjectCard.visible, true);
     assert.equal(subjectCard.rows, 1);
+    assert.equal(subjectCard.segments, 1);
     assert.match(subjectCard.text, /高数/);
     assert.match(subjectCard.text, /30 分钟/);
-    assert.match(subjectCard.total, /30 分钟/);
+    assert.equal(subjectCard.ringTotal, '30 分钟');
+    assert.equal(subjectCard.countLabel, '1 个学科');
     await client.screenshot('e2e-subjects.png');
     await client.evaluate(`document.querySelector('.subject-scrim').click()`);
     await sleep(250);

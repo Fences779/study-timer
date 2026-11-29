@@ -10,13 +10,14 @@
   const AUDIT_KEY = 'study-timer.audit.v1';
   const AUDIT_MAX = 100;
   const PRESET_SUBJECTS = ['数学', '英语', '语文', '物理', '化学', '生物'];
+  const SUBJECT_COLORS = ['#8fbfa3', '#e0b466', '#9db2ce', '#dc9a84', '#b4a0cc', '#80b8b0'];
 
   const $ = function (selector) { return document.querySelector(selector); };
 
   const dom = {
     todayDate: $('#todayDate'),
     weekTotal: $('#weekTotal'),
-    todayLine: $('#todayLine'),
+    todayButton: $('#todayButton'),
     todayTotal: $('#todayTotal'),
     allTimeTotal: $('#allTimeTotal'),
     allTimeMeta: $('#allTimeMeta'),
@@ -30,6 +31,8 @@
     subjectCard: $('#subjectCard'),
     subjectList: $('#subjectList'),
     subjectCardTotal: $('#subjectCardTotal'),
+    subjectRingSegments: $('#subjectRingSegments'),
+    subjectRingTotal: $('#subjectRingTotal'),
     timerCard: $('#timerCard'),
     runningHead: $('#runningHead'),
     runningSince: $('#runningSince'),
@@ -38,9 +41,11 @@
     subject: $('#subject'),
     subjectField: $('#subject').closest('.field'),
     subjectError: $('#subjectError'),
+    subjectChips: $('#subjectChips'),
+    customSubjectBtn: $('#customSubjectBtn'),
+    customSubjectWrap: $('#customSubjectWrap'),
     content: $('#content'),
     contentPanel: $('#contentPanel'),
-    subjectChips: $('#subjectChips'),
     startBtn: $('#startBtn'),
     runningInfo: $('#runningInfo'),
     runningSubject: $('#runningSubject'),
@@ -114,6 +119,7 @@
   let audit = loadAudit();
   let editingId = null;
   let editTimeDirty = false;
+  let customSubjectOpen = false;
   let archiveReturnFocus = null;
   let editorReturnFocus = null;
   let correctReturnFocus = null;
@@ -343,10 +349,27 @@
       d.getDate() + '日 ' + Core.WEEKDAYS[d.getDay()];
   }
 
+  function syncSubjectPicker() {
+    const value = dom.subject.value.trim();
+    const isPreset = PRESET_SUBJECTS.indexOf(value) !== -1;
+
+    if (isPreset) {
+      customSubjectOpen = false;
+    } else if (value) {
+      customSubjectOpen = true;
+    }
+
+    dom.customSubjectWrap.hidden = !customSubjectOpen;
+    dom.customSubjectBtn.classList.toggle('is-active', customSubjectOpen);
+    dom.customSubjectBtn.setAttribute('aria-expanded', String(customSubjectOpen));
+    Array.from(dom.subjectChips.querySelectorAll('.chip')).forEach(function (button) {
+      button.classList.toggle('is-selected', button.dataset.subject === value);
+    });
+  }
+
   function renderSubjectChoices() {
-    const names = PRESET_SUBJECTS;
     const fragment = document.createDocumentFragment();
-    names.forEach(function (name) {
+    PRESET_SUBJECTS.forEach(function (name) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'chip';
@@ -355,6 +378,7 @@
       fragment.appendChild(button);
     });
     dom.subjectChips.replaceChildren(fragment);
+    syncSubjectPicker();
   }
 
   function updateCorrectButton(now) {
@@ -693,8 +717,8 @@
 
     const subject = dom.subject.value.trim();
     if (!subject) {
-      markSubjectInvalid('先写一下学科');
-      dom.subject.focus();
+      markSubjectInvalid('先选一下学科');
+      if (customSubjectOpen) dom.subject.focus();
       return;
     }
 
@@ -913,40 +937,59 @@
     if (!rows.length) return;
 
     const total = rows.reduce(function (sum, entry) { return sum + entry[1]; }, 0);
-    const max = rows[0][1];
-    const fragment = document.createDocumentFragment();
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const segmentFragment = document.createDocumentFragment();
+    const legendFragment = document.createDocumentFragment();
+    let offset = 0;
 
-    rows.forEach(function (entry) {
+    rows.forEach(function (entry, index) {
+      const percent = total > 0 ? (entry[1] / total) * 100 : 0;
+      const gap = rows.length > 1 ? 1.2 : 0;
+      const length = Math.max(0.4, percent - gap);
+      const color = SUBJECT_COLORS[index % SUBJECT_COLORS.length];
+
+      const circle = document.createElementNS(svgNS, 'circle');
+      circle.setAttribute('class', 'subject-ring-segment');
+      circle.setAttribute('cx', '60');
+      circle.setAttribute('cy', '60');
+      circle.setAttribute('r', '46');
+      circle.setAttribute('pathLength', '100');
+      circle.setAttribute('stroke', color);
+      circle.setAttribute('stroke-dasharray', '0 100');
+      circle.setAttribute('stroke-dashoffset', String(-offset));
+      segmentFragment.appendChild(circle);
+
       const row = document.createElement('div');
-      row.className = 'subject-row';
-
+      row.className = 'subject-legend-row';
+      const dot = document.createElement('span');
+      dot.className = 'subject-dot';
+      dot.style.background = color;
       const name = document.createElement('span');
       name.className = 'subject-name';
       name.textContent = entry[0];
-
       const duration = document.createElement('span');
       duration.className = 'subject-duration';
       duration.textContent = Core.formatDuration(entry[1]);
+      row.append(dot, name, duration);
+      legendFragment.appendChild(row);
 
-      const track = document.createElement('div');
-      track.className = 'subject-bar-track';
-      const bar = document.createElement('div');
-      bar.className = 'subject-bar';
-      bar.style.setProperty('--subject-width', Math.max(4, (entry[1] / max) * 100) + '%');
-      track.appendChild(bar);
-
-      row.append(name, duration, track);
-      fragment.appendChild(row);
+      const segmentLength = length;
+      window.requestAnimationFrame(function () {
+        circle.style.strokeDasharray = segmentLength + ' ' + (100 - segmentLength);
+      });
+      offset += percent;
     });
 
-    dom.subjectList.replaceChildren(fragment);
-    dom.subjectCardTotal.textContent = '共 ' + Core.formatDuration(total);
+    dom.subjectRingSegments.replaceChildren(segmentFragment);
+    dom.subjectList.replaceChildren(legendFragment);
+    dom.subjectCardTotal.textContent = rows.length + ' 个学科';
+    dom.subjectRingTotal.textContent = Core.formatDuration(total);
     dom.subjectLayer.hidden = false;
-    dom.todayLine.classList.add('is-active');
+    dom.todayButton.classList.add('is-active');
 
-    const rect = dom.todayLine.getBoundingClientRect();
-    const cardMax = Math.min(window.innerHeight * 0.6, 480);
-    const top = Math.max(76, Math.min(rect.bottom + 10,
+    const rect = dom.todayButton.getBoundingClientRect();
+    const cardMax = Math.min(window.innerHeight * 0.72, 560);
+    const top = Math.max(76, Math.min(rect.bottom + 12,
       window.innerHeight - cardMax - 16));
     dom.subjectLayer.style.setProperty('--subject-top', top + 'px');
 
@@ -957,9 +1000,9 @@
   function closeSubjectCard() {
     if (dom.subjectLayer.hidden) return;
     dom.subjectLayer.hidden = true;
-    dom.todayLine.classList.remove('is-active');
+    dom.todayButton.classList.remove('is-active');
     syncScrollLock();
-    dom.todayLine.focus({ preventScroll: true });
+    dom.todayButton.focus({ preventScroll: true });
   }
 
   function anyOverlayOpen() {
@@ -970,7 +1013,7 @@
 
   function isFormControl(target) {
     return Boolean(target && target.closest &&
-      target.closest('input, textarea, button, a, summary, label'));
+      target.closest('input, textarea, select, summary, label'));
   }
 
   let todayPressTimer = null;
@@ -1031,7 +1074,7 @@
     const dx = touch.clientX - swipeStartX;
     const dy = touch.clientY - swipeStartY;
 
-    if (dy < -64 && Math.abs(dx) < 70 && window.scrollY <= 0 &&
+    if (dy < -56 && Math.abs(dx) < 80 &&
         !anyOverlayOpen() && !isFormControl(swipeTarget)) {
       openDrawer();
       return;
@@ -1514,13 +1557,13 @@
     dom.drawerHandle.addEventListener('click', closeDrawer);
     dom.drawerScrim.addEventListener('click', closeDrawer);
 
-    dom.todayLine.addEventListener('pointerdown', handleTodayPressStart);
-    dom.todayLine.addEventListener('pointermove', handleTodayPressMove);
-    dom.todayLine.addEventListener('pointerup', cancelTodayPress);
-    dom.todayLine.addEventListener('pointercancel', cancelTodayPress);
-    dom.todayLine.addEventListener('pointerleave', cancelTodayPress);
-    dom.todayLine.addEventListener('keydown', handleTodayKeydown);
-    dom.todayLine.addEventListener('contextmenu', function (event) {
+    dom.todayButton.addEventListener('pointerdown', handleTodayPressStart);
+    dom.todayButton.addEventListener('pointermove', handleTodayPressMove);
+    dom.todayButton.addEventListener('pointerup', cancelTodayPress);
+    dom.todayButton.addEventListener('pointercancel', cancelTodayPress);
+    dom.todayButton.addEventListener('pointerleave', cancelTodayPress);
+    dom.todayButton.addEventListener('keydown', handleTodayKeydown);
+    dom.todayButton.addEventListener('contextmenu', function (event) {
       event.preventDefault();
     });
 
@@ -1546,7 +1589,22 @@
     });
 
     dom.subject.addEventListener('input', function () {
+      customSubjectOpen = true;
       clearSubjectInvalid();
+      syncSubjectPicker();
+      scheduleDraftSave();
+    });
+
+    dom.customSubjectBtn.addEventListener('click', function () {
+      if (customSubjectOpen) {
+        dom.subject.focus();
+        return;
+      }
+      customSubjectOpen = true;
+      dom.subject.value = '';
+      clearSubjectInvalid();
+      syncSubjectPicker();
+      dom.subject.focus();
       scheduleDraftSave();
     });
 
@@ -1556,7 +1614,9 @@
       const button = event.target.closest('button[data-subject]');
       if (!button) return;
       dom.subject.value = button.dataset.subject;
+      customSubjectOpen = false;
       clearSubjectInvalid();
+      syncSubjectPicker();
       scheduleDraftSave();
     });
 

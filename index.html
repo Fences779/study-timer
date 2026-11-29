@@ -34,12 +34,14 @@
       <strong id="weekTotal">0 分钟</strong>
     </div>
 
-    <div class="today-line" id="todayLine" role="button" tabindex="0"
-         aria-label="今日累计，长按查看各学科用时">
-      <span>今日累计</span>
-      <strong id="todayTotal">0 分钟</strong>
-      <span class="today-caret" aria-hidden="true">⌄</span>
-    </div>
+    <button class="today-button" id="todayButton" type="button"
+            aria-label="今日累计，长按查看各学科用时">
+      <span class="today-button-copy">
+        <span class="today-button-label">今日累计</span>
+        <span class="today-button-hint">长按看学科</span>
+      </span>
+      <strong class="today-button-value" id="todayTotal">0 分钟</strong>
+    </button>
 
     <main>
       <section class="timer-card" id="timerCard" aria-label="计时">
@@ -51,12 +53,16 @@
         <div class="clock" id="clock" aria-label="本次计时">00:00</div>
 
         <form class="setup" id="setupForm" novalidate>
-          <div class="field">
+          <div class="field subject-field">
             <label for="subject">学科</label>
-            <input id="subject" name="subject" type="text" maxlength="24"
-                   autocomplete="off" enterkeyhint="next">
-            <p class="field-error" id="subjectError" hidden>先写一下学科</p>
             <div class="chips" id="subjectChips" aria-label="常用学科"></div>
+            <button class="other-subject" id="customSubjectBtn" type="button"
+                    aria-controls="customSubjectWrap" aria-expanded="false">＋ 其他学科</button>
+            <div class="custom-subject" id="customSubjectWrap" hidden>
+              <input id="subject" name="subject" type="text" maxlength="24"
+                     placeholder="输入学科名称" autocomplete="off" enterkeyhint="next">
+            </div>
+            <p class="field-error" id="subjectError" hidden>先选一下学科</p>
           </div>
 
           <button class="primary" id="startBtn" type="submit">开始学习</button>
@@ -89,7 +95,6 @@
     </button>
     <button class="drawer-tab" id="drawerTab" type="button"
             aria-controls="todayDrawer" aria-expanded="false">
-      <span class="drawer-tab-grip" aria-hidden="true"></span>
       <span>今日记录</span>
       <span class="drawer-tab-arrow" aria-hidden="true">↑</span>
     </button>
@@ -122,7 +127,19 @@
         <h3 id="subjectTitle">今日学科</h3>
         <span id="subjectCardTotal"></span>
       </div>
-      <div class="subject-list" id="subjectList"></div>
+
+      <div class="subject-ring-wrap">
+        <svg class="subject-ring" viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="subject-ring-track" cx="60" cy="60" r="46"></circle>
+          <g id="subjectRingSegments"></g>
+        </svg>
+        <div class="subject-ring-center">
+          <strong id="subjectRingTotal">0 分钟</strong>
+          <span>今日专注</span>
+        </div>
+      </div>
+
+      <div class="subject-legend" id="subjectList"></div>
     </div>
   </div>
 
